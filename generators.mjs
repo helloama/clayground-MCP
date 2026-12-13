@@ -1,7 +1,9 @@
 /**
  * Parts that are slow and fiddly to write op by op, made from a few settings:
- * hair (a cap and flowing locks, bangs, buns or spikes) and hands (a palm,
- * jointed fingers and a thumb, curled and spread). Each one becomes a list of
+ * hair (a cap and flowing locks, bangs, buns or spikes), hands (a palm,
+ * jointed fingers and a thumb, curled and spread) and heads (a whole head
+ * with a face: eyes in lidded sockets, nose, lips, ears, brows and the
+ * creases laid on the skin with strokes). Each one becomes a list of
  * the studio's ordinary ops (layer, shape, sweep, loft), so the studio needs
  * nothing new, every op is its own undo step, and the agent can read what was
  * made and change it by hand.
@@ -12,7 +14,7 @@
  * world units with space: "world".
  */
 
-export const GENERATED = ["hair", "hand"];
+export const GENERATED = ["hair", "hand", "head"];
 
 const add = (a, b) => a.map((v, i) => v + b[i]);
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -555,6 +557,313 @@ export function hand(o) {
   return out;
 }
 
+export const HEAD_HELP = `{ do: "head", at: [x, y, z], size: h, ... } makes a whole head with a face in one step, laid out the way portrait sculptors block one in: a cranium, a jaw and chin, cheekbones and a brow ridge, eyes in sockets with upper and lower lids, a nose with a bridge, tip, wings and nostrils, lips with a cupid's bow and a parted line, ears, and the creases that make a face read (lid folds, smile lines, the dip under the lower lip). The eyes go on a fine glossy layer of their own; everything else on a posed head layer at detail 192.
+  at: the middle of the head (halfway from chin to crown, world units). size: chin to crown (0.1 to 1.6, default 0.6). facing: which way the face looks (default [0, 0, 1]). up: the top of the head (default [0, 1, 0]).
+  style: "real" (default), "stylized" (bigger eyes, smaller nose and mouth) or "cartoon"; any setting below overrides the style's.
+  eyes, nose, mouth, ears: 0.5 to 1.8, how big each is (1 is life-size for a real head; ears 0 leaves them off). lips: 0 thin to 1 full (default 0.5). open: 0 to 1 how open the eyes are (default 0.7). smile: -1 to 1, the corners of the mouth down or up. jaw: 0.6 to 1.4 how wide the jaw is. cheeks: 0 to 1.5 how full the cheekbones are. brows: 0 to 1, how heavy (0 leaves them off). age: 0 to 1, lines on the forehead, round the eyes and beside the mouth. neck: 0 to 1, how far a neck runs down (default 0; it makes the head layer coarser, so leave it off on a body that has a neck).
+  skin, irisColor, lipColor, browColor, detail (default 192, about 80 MB with the eyes; 128 on a phone, about 30 MB), name (default "head").
+  Sculpt over it afterwards: stroke (crease, clay, smooth) on the head layer refines any part; the eyes layer is named "<name> eyes".`;
+
+const HEAD_STYLES = {
+  real: { eyes: 1, nose: 1, mouth: 1, lips: 0.5, ears: 1, cheeks: 1, brows: 0.6, age: 0 },
+  stylized: { eyes: 1.3, nose: 0.75, mouth: 0.85, lips: 0.55, ears: 0.9, cheeks: 1.1, brows: 0.5, age: 0, jaw: 0.92 },
+  cartoon: { eyes: 1.7, nose: 0.6, mouth: 0.8, lips: 0.4, ears: 0.9, cheeks: 1.2, brows: 0.6, age: 0, jaw: 0.82 },
+};
+
+/** The `turn` (degrees, Rz after Ry after Rx) that takes a shape's x, y and z to the unit vectors x, y, z. */
+function turnOf(x, y, z) {
+  const R = [
+    [x[0], y[0], z[0]],
+    [x[1], y[1], z[1]],
+    [x[2], y[2], z[2]],
+  ];
+  const sb = clamp(-R[2][0], -1, 1);
+  let a, b, g;
+  if (Math.abs(sb) < 0.999999) {
+    b = Math.asin(sb);
+    a = Math.atan2(R[2][1], R[2][2]);
+    g = Math.atan2(R[1][0], R[0][0]);
+  } else {
+    b = sb > 0 ? Math.PI / 2 : -Math.PI / 2;
+    g = 0;
+    a = sb > 0 ? Math.atan2(R[0][1], R[0][2]) : Math.atan2(-R[0][1], -R[0][2]);
+  }
+  return [a, b, g].map((r) => Math.round((r * 180000) / Math.PI) / 1000);
+}
+
+export function head(o) {
+  o = { ...o, what: "head" };
+  const C = vec(o.at, "head.at");
+  const H = num(o.size, "head.size", 0.1, 1.6, 0.6);
+  const F = norm(vec(o.facing ?? [0, 0, 1], "head.facing"), "head.facing");
+  let U = vec(o.up ?? [0, 1, 0], "head.up");
+  U = sub(U, mul(F, dot(U, F)));
+  if (Math.hypot(...U) < 1e-6) fail("head.up", "must not point the same way as facing");
+  U = norm(U);
+  const X = cross(U, F); // the viewer's right when the face looks at them
+  const style = o.style ?? "real";
+  if (!HEAD_STYLES[style]) fail("head.style", `must be ${Object.keys(HEAD_STYLES).join(", ")}`);
+  const S = HEAD_STYLES[style];
+  const eyes = num(o.eyes, "head.eyes", 0.5, 1.8, S.eyes);
+  const nose = num(o.nose, "head.nose", 0.5, 1.8, S.nose);
+  const mouth = num(o.mouth, "head.mouth", 0.5, 1.8, S.mouth);
+  const ears = o.ears === 0 ? 0 : num(o.ears, "head.ears", 0.5, 1.8, S.ears);
+  const lips = num(o.lips, "head.lips", 0, 1, S.lips);
+  const open = num(o.open, "head.open", 0, 1, 0.7);
+  const smile = num(o.smile, "head.smile", -1, 1, 0);
+  const jaw = num(o.jaw, "head.jaw", 0.6, 1.4, S.jaw ?? 1);
+  const cheeks = num(o.cheeks, "head.cheeks", 0, 1.5, S.cheeks);
+  const brows = num(o.brows, "head.brows", 0, 1, S.brows);
+  const age = num(o.age, "head.age", 0, 1, S.age);
+  const neck = num(o.neck, "head.neck", 0, 1, 0);
+  const skin = o.skin ?? o.color ?? "#e3b296";
+  const lipColor = o.lipColor ?? "#c27a6e";
+  const browColor = o.browColor ?? "#4a3426";
+  const irisColor = o.irisColor ?? "#4f7a95";
+  const detail = o.detail ?? 192;
+  const name = o.name ?? "head";
+  if ((o.layer ?? "new") !== "new") fail("head.layer", 'must be "new": a head is built on layers of its own');
+
+  // A point in the head's own units: x across (to the viewer's right), y up, z forward, from the middle of the head.
+  const P = (x, y, z) => add(add(add(C, mul(X, x * H)), mul(U, y * H)), mul(F, z * H));
+  const T = turnOf(X, U, F);
+  const half = (a) => a.map((v) => v * H);
+  const shapes = [],
+    sweeps = [],
+    strokes = [];
+  const ball = (at, size, extra = {}) => shapes.push({ shape: "sphere", at, size: half(size), turn: T, color: skin, ...extra });
+
+  // Masses: the cranium, the front of the face, the forehead, the jaw and chin.
+  ball(P(0, 0.09, -0.05), [0.325, 0.41, 0.415], { blend: 0 });
+  ball(P(0, 0.17, 0.12), [0.26, 0.24, 0.22], { blend: 0.06 * H });
+  ball(P(0, -0.07, 0.07), [0.27, 0.32, 0.28], { blend: 0.08 * H });
+  ball(P(0, -0.26, 0.07), [0.22 * jaw, 0.2, 0.27], { blend: 0.1 * H });
+  for (const s of [-1, 1]) ball(P(s * 0.2 * jaw, -0.25, -0.05), [0.07, 0.1, 0.09], { blend: 0.1 * H });
+  ball(P(0, -0.405, 0.235), [0.09 * jaw, 0.075, 0.08], { blend: 0.08 * H });
+  // Cheekbones, and the brow ridge across the top of the sockets.
+  // The soft fill of the cheeks between the cheekbones and the jaw, and the
+  // muzzle: the rounded mass over the teeth that the lips lie on.
+  for (const s of [-1, 1]) ball(P(s * 0.15, -0.19, 0.17), [0.11, 0.11, 0.11], { blend: 0.1 * H });
+  ball(P(0, -0.29, 0.22), [0.13 * Math.sqrt(mouth), 0.11, 0.125], { blend: 0.08 * H });
+  if (cheeks > 0)
+    for (const s of [-1, 1])
+      ball(P(s * 0.17, -0.06, 0.2), [0.09 * cheeks, 0.06 * cheeks, 0.08 * cheeks], { blend: 0.08 * H });
+  sweeps.push({
+    path: [P(-0.21, 0.06, 0.23), P(-0.11, 0.085, 0.31), P(0, 0.07, 0.325), P(0.11, 0.085, 0.31), P(0.21, 0.06, 0.23)],
+    radius: [0.025, 0.035, 0.03, 0.035, 0.025].map((r) => r * H),
+    color: skin,
+    blend: 0.04 * H,
+  });
+
+  // Eyes: a socket cut under the brow; the eyeballs and lids go on their own layer below.
+  const re = 0.05 * eyes * H; // eyeball radius
+  const ex = 0.1 + 0.012 * (eyes - 1); // half the distance between the eyes
+  const eyeAt = (s) => P(s * ex, 0, 0.305 + 0.012 * (eyes - 1) - 0.05 * eyes); // the front of the eye stays put as it grows
+  for (const s of [-1, 1])
+    shapes.push({
+      shape: "sphere",
+      at: P(s * ex, 0.004, 0.33),
+      size: half([0.072 * eyes, 0.052 * eyes, 0.07]),
+      turn: T,
+      mode: "cut",
+      blend: 0.025 * H,
+    });
+
+  // Lids: a shell of skin over each eyeball, blended into the socket, with an
+  // almond-shaped opening cut through it along the line between the lids.
+  const lidAt = (Ec, s, theta, phi, r) => {
+    const h = add(mul(F, Math.cos(rad(theta))), mul(X, s * Math.sin(rad(theta))));
+    return add(Ec, mul(add(mul(h, Math.cos(rad(phi))), mul(U, Math.sin(rad(phi)))), r));
+  };
+  const tMax = 70;
+  const tilt = (t) => (4 * t) / tMax;
+  const upA = 16 + 28 * open,
+    downA = 10 + 10 * open;
+  const lidT = 0.011 * H * Math.sqrt(eyes); // how thick a lid is
+  const opening = (s) => {
+    const n = 13;
+    const ts = Array.from({ length: n }, (_, i) => -tMax + (2 * tMax * i) / (n - 1));
+    const k = (t) => Math.cos((Math.PI * t) / (2 * tMax));
+    // The middle of the gap, and how far its edges are from it (along the eyeball's skin).
+    const mid = (t) => tilt(t) + ((upA - downA) / 2) * k(t);
+    const halfGap = (t) => ((upA + downA) / 2) * k(t) ** 0.8;
+    return {
+      path: ts.map((t) => lidAt(eyeAt(s), s, t, mid(t), re + 0.5 * lidT)),
+      radius: ts.map((t) => Math.max(1.05 * re * Math.sin(rad(halfGap(t))), 0.0015 * H)),
+    };
+  };
+  for (const s of [-1, 1]) {
+    shapes.push({ shape: "sphere", at: eyeAt(s), size: [re + lidT, re + lidT, re + lidT], turn: T, color: skin, blend: 0.02 * H });
+    const o2 = opening(s);
+    sweeps.push({ path: o2.path, radius: o2.radius, mode: "cut", blend: 0.002 * H });
+  }
+
+  // Nose: the bridge from between the brows to the tip, the tip, the wings, the nostrils.
+  const nz = (z) => 0.33 + (z - 0.33) * 0.85 * nose;
+  sweeps.push({
+    path: [P(0, 0.04, 0.32), P(0, -0.05, nz(0.36)), P(0, -0.135, nz(0.41)), P(0, -0.18 - 0.01 * (nose - 1), nz(0.425))],
+    radius: [0.022, 0.022, 0.027, 0.033].map((r) => r * H * Math.sqrt(nose)),
+    color: skin,
+    blend: 0.03 * H,
+  });
+  const ny = -0.195 - 0.012 * (nose - 1);
+  ball(P(0, ny, nz(0.415)), [0.036 * nose, 0.034 * nose, 0.036 * nose], { blend: 0.02 * H });
+  for (const s of [-1, 1]) {
+    ball(P(s * 0.047 * nose, ny - 0.012, nz(0.37)), [0.026 * nose, 0.024 * nose, 0.03 * nose], { blend: 0.02 * H });
+    shapes.push({
+      shape: "sphere",
+      at: P(s * 0.022 * nose, ny - 0.033 * Math.sqrt(nose), nz(0.39)),
+      size: half([0.014 * nose, 0.008 * nose, 0.018 * nose]),
+      turn: T,
+      mode: "cut",
+      blend: 0.006 * H,
+    });
+  }
+
+  // Mouth: the lips as tubes along the mouth's curve, the upper one with a cupid's bow.
+  const ym = -0.315;
+  const w = 0.095 * mouth;
+  const zAt = (x) => 0.36 - 0.07 * (x / w) ** 2;
+  const lipK = 0.7 + 0.6 * lips;
+  const lip = (us, lift, radii, back) =>
+    sweeps.push({
+      path: us.map((u, i) => {
+        const x = u * w;
+        const corner = Math.abs(u) ** 2;
+        return P(x, ym + lift[i] + smile * 0.022 * corner, zAt(x) - back);
+      }),
+      radius: radii.map((r) => r * H * lipK * Math.sqrt(mouth)),
+      color: lipColor,
+      blend: 0.014 * H,
+    });
+  const us = [-1, -0.7, -0.35, -0.12, 0, 0.12, 0.35, 0.7, 1];
+  // Upper lip: two peaks either side of the middle (the cupid's bow), thin at the corners.
+  lip(us, [0.003, 0.011, 0.018, 0.02, 0.017, 0.02, 0.018, 0.011, 0.003].map((v) => v * lipK), [0.005, 0.011, 0.015, 0.016, 0.015, 0.016, 0.015, 0.011, 0.005], 0);
+  // Lower lip: fuller in the middle, a little behind the upper.
+  lip(us, [-0.003, -0.012, -0.02, -0.023, -0.024, -0.023, -0.02, -0.012, -0.003].map((v) => v * lipK), [0.005, 0.012, 0.017, 0.019, 0.02, 0.019, 0.017, 0.012, 0.005], 0.008);
+
+  // Ears: a dished ear shape on each side, with a rolled rim and a lobe.
+  const earOps = [];
+  if (ears > 0)
+    for (const s of [-1, 1]) {
+      const out = norm(add(mul(X, s), mul(F, 0.25)));
+      const up = norm(sub(U, mul(out, dot(U, out))));
+      const back = cross(up, out).map((v) => v * -s); // toward the back of the head, in the ear's plane
+      const e = P(s * 0.305, -0.06, -0.03);
+      const a = 0.055 * ears * H,
+        b = 0.125 * ears * H;
+      earOps.push({ shape: "ear", at: add(e, mul(out, 0.01 * H)), size: [a, b, 0.028 * ears * H], turn: turnOf(cross(up, out), up, out), color: skin, blend: 0.02 * H });
+      const rim = [];
+      for (let k = 0; k <= 8; k++) {
+        const t = rad(115 - (k * 215) / 8);
+        rim.push(add(add(add(e, mul(up, b * 0.92 * Math.sin(t))), mul(back, a * 0.95 * Math.cos(t))), mul(out, 0.022 * ears * H)));
+      }
+      sweeps.push({ path: rim, radius: [0.012, 0.015, 0.016, 0.016, 0.016, 0.015, 0.014, 0.013, 0.014].map((r) => r * ears * H), color: skin, blend: 0.006 * H });
+      earOps.push({ shape: "sphere", at: add(add(e, mul(up, -b * 0.82)), mul(out, 0.012 * H)), size: [0.03 * ears * H, 0.035 * ears * H, 0.02 * ears * H], turn: turnOf(cross(up, out), up, out), color: skin, blend: 0.02 * H });
+    }
+
+  // Neck.
+  if (neck > 0)
+    sweeps.push({
+      path: [P(0, -0.2, -0.06), P(0, -0.42, -0.07), P(0, -0.45 - 0.4 * neck, -0.09)],
+      radius: [0.17, 0.15, 0.16].map((r) => r * H),
+      color: skin,
+      blend: 0.06 * H,
+    });
+
+  // The creases that make it read as a face, laid on the skin as strokes.
+  const crease = (paths, radius, strength, extra = {}) =>
+    strokes.push({ tool: "crease", strokes: paths, radius: radius * H, strength, pressure: "taper", within: 0.12 * H, ...extra });
+  const arc = (s, x0, x1, y0, y1, bow, z, n = 7) =>
+    Array.from({ length: n }, (_, i) => {
+      const t = i / (n - 1);
+      return P(s * (x0 + (x1 - x0) * t), y0 + (y1 - y0) * t + bow * Math.sin(Math.PI * t), z);
+    });
+  // The fold over each upper lid, and the line under each eye.
+  crease([-1, 1].map((s) => arc(s, ex - 0.06 * eyes, ex + 0.065 * eyes, 0.035 * eyes, 0.04 * eyes, 0.022 * eyes, 0.33)), 0.009 * eyes, 0.45);
+  // The line between the lips, the corners, and the dip under the lower lip.
+  crease([Array.from({ length: 9 }, (_, i) => { const x = (i / 8 - 0.5) * 2 * w; return P(x, ym + smile * 0.022 * (x / w) ** 2, zAt(x) + 0.02); })], 0.008, 0.9, { pressure: "even" });
+  crease([arc(1, -0.045 * mouth, 0.045 * mouth, ym - 0.06, ym - 0.06, -0.008, 0.36)], 0.014, 0.35);
+  // The philtrum, a soft groove from the nose to the lip.
+  crease([[P(0, ny - 0.04, 0.4), P(0, ym + 0.03, 0.37)]], 0.009, 0.35, { pressure: "even" });
+  // Smile lines from the wings of the nose to past the corners of the mouth.
+  const fold = 0.35 + 0.35 * Math.max(0, smile) + 0.4 * age;
+  crease([-1, 1].map((s) => [P(s * 0.07 * nose, ny + 0.005, 0.34), P(s * (w + 0.02), ym + 0.01, 0.32), P(s * (w + 0.035), ym - 0.05, 0.3)]), 0.014, fold);
+  if (age > 0) {
+    crease([0.2, 0.25, 0.3].map((y, i) => arc(1, -0.17, 0.17, y, y, 0.012 + 0.004 * i, 0.3, 9)), 0.008, 0.9 * age);
+    crease([-1, 1].flatMap((s) => [0.02, 0, -0.025].map((dy) => [P(s * (ex + 0.075 * eyes), dy * 0.6, 0.24), P(s * (ex + 0.11 * eyes), dy, 0.2)])), 0.007, 0.9 * age, { pressure: "out" });
+    crease([-1, 1].map((s) => arc(s, ex - 0.04, ex + 0.05, -0.065, -0.06, -0.012, 0.3)), 0.01, 0.5 * age);
+  }
+  // Brows: clay laid in rows along the brow ridge, heavier at the inner end.
+  const browStrokes =
+    brows > 0
+      ? [{ tool: "clay", strokes: [-1, 1].map((s) => arc(s, ex - 0.07, ex + 0.085, 0.07, 0.065, 0.022, 0.34, 9)), radius: 0.008 * H * (0.7 + 0.6 * brows), strength: 0.5 + 0.5 * brows, color: browColor, pressure: "out", hatch: { count: 3, gap: 0.007 * H }, within: 0.12 * H }]
+      : [];
+
+  // Eyes: eyeballs with an iris and pupil, and lids of skin over them.
+  const eyeOps = [];
+  for (const s of [-1, 1]) {
+    const Ec = eyeAt(s);
+    // The white of the eye, and a smaller ball standing out of its front for
+    // the cornea: its color is the iris, its ink the pupil, with a spark of light.
+    eyeOps.push({ shape: "eye", at: Ec, size: [re, re, re], turn: T, color: "#f2ece4", ink: irisColor, blend: 0 });
+    eyeOps.push({ shape: "eye", at: add(Ec, mul(F, re * 0.62)), size: [re * 0.5, re * 0.5, re * 0.5], turn: T, color: irisColor, ink: "#140f0c", blend: 0 });
+  }
+
+  // The head layer, posed round everything on it.
+  const pts = [
+    ...shapes.filter((s) => s.mode !== "cut").map((s) => [s.at, Math.max(...s.size)]),
+    ...sweeps.filter((s) => s.mode !== "cut").flatMap((s) => s.path.map((p, k) => [p, s.radius[k]])),
+    ...earOps.map((e) => [e.at, Math.max(...e.size)]),
+  ];
+  const made = layerFor(pts, { ...o, detail }, name, 0.55);
+  const Wd = { space: "world" };
+  const ops = [...made.ops];
+  const shapeOp = (s) => ({
+    do: "shape",
+    shape: s.shape,
+    at: round(s.at),
+    size: round(s.size),
+    ...(s.turn ? { turn: s.turn } : {}),
+    ...(s.mode ? { mode: s.mode } : {}),
+    ...(s.color ? { color: s.color } : {}),
+    ...(s.ink ? { ink: s.ink } : {}),
+    ...(s.blend !== undefined ? { blend: round(s.blend) } : {}),
+    ...Wd,
+  });
+  for (const s of [...shapes, ...earOps]) ops.push(shapeOp(s));
+  for (const s of sweeps)
+    ops.push({ do: "sweep", path: round(s.path), radius: round(s.radius), ...(s.mode ? { mode: s.mode } : { color: s.color }), blend: round(s.blend), ...Wd });
+  for (const s of [...strokes, ...browStrokes])
+    ops.push({ do: "stroke", ...s, strokes: round(s.strokes), radius: round(s.radius), within: round(s.within), ...(s.hatch ? { hatch: { count: s.hatch.count, gap: round(s.hatch.gap) } } : {}), ...Wd });
+
+  // The eyes layer: both eyes and their lids, glossy and much finer.
+  const eyePts = [
+    ...eyeOps.map((e) => [e.at, e.size[0] * 1.1]),
+  ];
+  const eyeDetail = detail === 192 ? 160 : detail;
+  const eyesLayer = layerFor(eyePts, { ...o, what: "head", detail: eyeDetail }, `${name} eyes`, 0.25);
+  ops.push(...eyesLayer.ops);
+  for (const e of eyeOps) ops.push(shapeOp(e));
+
+  const floored = [
+    ...floorSizes(ops.slice(0, ops.indexOf(eyesLayer.ops[0])), made.scale),
+    ...floorSizes(ops.slice(ops.indexOf(eyesLayer.ops[0])), eyesLayer.scale),
+  ];
+  return {
+    ops: floored,
+    summary: {
+      made: "head",
+      layer: name,
+      eyes: `${name} eyes`,
+      style,
+      steps: floored.length,
+      voxel: round((2 * made.scale) / (detail - 1)),
+      eyeVoxel: round((2 * eyesLayer.scale) / (eyeDetail - 1)),
+    },
+  };
+}
+
 /**
  * Keeps every size at or above what the studio takes on a layer posed at
  * `scale` (half-sizes 0.02, sweep radii 0.01, in that layer's units).
@@ -574,5 +883,6 @@ function floorSizes(ops, scale) {
 export function expand(op) {
   if (op?.do === "hair") return hair(op);
   if (op?.do === "hand") return hand(op);
+  if (op?.do === "head") return head(op);
   return null;
 }

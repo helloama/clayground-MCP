@@ -55,7 +55,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 
 | Tool                 | What it does                                                                                                                              |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `craft`, `hair`, `hand`, `limits`, `all`). |
+| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `craft`, `head`, `hair`, `hand`, `limits`, `all`). |
 | `sculpt_recipes`     | Lists the recipes (vase, mug, planter, fella and the five looks), or shows one with every setting's range, unit and default.              |
 | `sculpt_looks`       | The five looks (`grin`, `balloon`, `goo`, `bruiser`, `trip`): shapes, proportions, palette, material, stage and ideas for each.           |
 | `sculpt_style_check` | Reads the colors on the skin against a look and says PASS or FAIL, with one fix for each FAIL.                                            |
@@ -115,6 +115,27 @@ The notebook is `journal.json` in the output folder. It keeps the goal and every
 
 The studio opens with a ball of clay. The bridge clears it before the first op (it says so), so a mug starts from nothing; send `{ "do": "new", "detail": 64 }` yourself to choose how fine the clay is.
 
+## A head with a face in one op
+
+Faces are where agent sculpts look least like a sculptor's: a ball with two eye shapes stuck on it, a sphere for a nose and a cut for a mouth. `sculpt_do` takes a `head` op that blocks a head in the way a portrait sculptor does, from a few settings, as ordinary studio ops:
+
+- a cranium, jaw, chin, cheekbones, cheeks and the rounded muzzle the lips lie on, blended into one skin;
+- eyes set in sockets under a brow ridge, each an eyeball with a cornea standing out of it (iris, pupil and a spark of light) on a fine glossy layer of its own, under lids of skin with an almond-shaped opening;
+- a nose with a bridge, tip, wings and nostrils; lips with a cupid's bow; ears with a rolled rim and a lobe;
+- brows built up in clay strokes, and the creases that make a face read laid on the skin with `stroke`: lid folds, the line between the lips, smile lines, the philtrum, and forehead lines and crow's feet with `age`.
+
+`style` is `real`, `stylized` or `cartoon`, and `eyes`, `nose`, `mouth`, `lips`, `ears`, `open`, `smile`, `jaw`, `cheeks`, `brows`, `age`, `neck`, `facing` and the colors change it.
+
+```
+sculpt_do { "ops": [
+  { "do": "head", "at": [0, 1.6, 0], "size": 0.25, "style": "stylized", "smile": 0.4, "irisColor": "#6b4a2b" }
+] }
+```
+
+![Before: a face from 12 ops, the way the manual used to suggest. After: one head op, and the same op in other styles.](pictures/head-before-after.jpg)
+
+It is a start, not a finish: sculpt over it with `stroke` (crease, clay, pinch, smooth) on the head layer, and add `hair` on top. `sculpt_manual { "topic": "head" }` gives every setting.
+
 ## Hair and hands in one op
 
 Hair and hands are where hand-built sculpts look most like a beginner's: a smooth cap with a few blobs for bangs, and mitts for hands. `sculpt_do` takes two ops that build them the way a character sculptor does, and that the studio runs as ordinary shapes, lofts and sweeps on their own layer, so `undo` and every other tool work on them as usual.
@@ -172,8 +193,8 @@ These are the studio's limits, the same for an agent as for a person sculpting b
 - **Marks in one op:** up to 2000 in one texture or array op; up to 400 strokes and 20,000 brush dabs in one stroke op. A stroke reads the skin as it was before the op, so a stroke that rides on another one goes in the next op.
 - Render passes need WebGL. On a computer with no graphics card the studio draws in software, and an op takes seconds, not milliseconds.
 - `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader. A 3-second draft video (72 frames at 320 pixels) takes about a minute and a half on four cores; a good one at 480 pixels, about four minutes.
-- `hair` and `hand` each take a layer of their own, so a character with both hands mirrored uses three. Long hair on a head bigger than about 0.4 across is more than one layer holds; the op says so and changes nothing.
-- `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature`, `stage` and `stroke` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
+- `hair` and `hand` each take a layer of their own, so a character with both hands mirrored uses three. `head` takes two (the head at detail 192 and the eyes at 160, about 80 MB together); on a phone give it `detail: 128` (about 30 MB). Long hair on a head bigger than about 0.4 across is more than one layer holds; the op says so and changes nothing.
+- `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature`, `stage` and `stroke` ops (and `head`, which lays its creases with `stroke`) need a studio build that has them. On one that does not, the tool says so and names what to use instead.
 - The critic reads surface detail (smooth stretches, thin spots). Whether the model looks like what it should is the agent's judgment of the pictures.
 
 ### Why the detail stops at 192
