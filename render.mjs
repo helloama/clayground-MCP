@@ -717,7 +717,7 @@ export async function renderParts(parts, o = {}) {
   const width = o.width ?? size,
     height = o.height ?? size;
   const scene = prepareScene(parts, o);
-  const frames = clamp(Math.round(o.frames ?? 1), 1, 72);
+  const frames = clamp(Math.round(o.frames ?? 1), 1, 240);
   const base = typeof o.view === "object" && o.view ? o.view : VIEWS[o.view ?? "three-quarter"];
   if (!base) throw new Error(`view "${o.view}" is not one of ${Object.keys(VIEWS).join(", ")} or { azimuth, elevation }`);
   const out = [];
@@ -742,7 +742,8 @@ export async function renderParts(parts, o = {}) {
       samples: clamp(Math.round(o.samples ?? 48), 1, 4096),
       bounces: clamp(Math.round(o.bounces ?? 5), 1, 12),
       exposure: o.exposure ?? 1,
-      seed: (o.seed ?? 1) + f * 7919,
+      // A video keeps one noise pattern from frame to frame, so it does not crawl.
+      seed: (o.seed ?? 1) + (o.steady ? 0 : f * 7919),
     };
     const raw = await trace(scene, job, o.threads);
     const rgb = finish(raw, job, o.denoise !== false);
