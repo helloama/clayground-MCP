@@ -99,6 +99,12 @@ export function createJournal(file) {
 
   /** What to try next, from where the notebook stands. One line, no "Next:". */
   function advise(tool, answer) {
+    if (
+      tool === "sculpt_do" &&
+      answer?.ok === false &&
+      /"(armature|stage)" is not an op/.test(String(answer.error))
+    )
+      return `this studio does not have the ${/"(\w+)"/.exec(answer.error)[1]} op yet; block the figure in with shape ops (spheres and capsules, smooth blends) and stage pictures with sculpt_render instead, then send the ops from index ${answer.failedAt ?? 0} without it`;
     if (tool === "sculpt_do" && answer?.ok === false)
       return `fix the op at index ${answer.failedAt ?? 0} (${first(answer.error, 140)}) and send the ops from there again; the ${answer.done ?? 0} before it are done`;
     if (tool === "sculpt_manual")
@@ -138,6 +144,10 @@ export function createJournal(file) {
       return "sculpt_do to close the gap on the side it names, then sculpt_compare again";
     if (tool === "sculpt_critique")
       return "sculpt_do on the biggest smooth stretch it names, then sculpt_look";
+    if (tool === "sculpt_render")
+      return answer?.file
+        ? "done: that is a finished picture of a file; sculpt_do to change the sculpt in the studio"
+        : "judge the form from the grey picture (grey: true) as a sculptor would: fix the worst shape with sculpt_do, then render again; render in color and a material (resin, vinyl, chrome) when the form is right";
     if (tool === "sculpt_look") {
       if (st.since.critique >= 2)
         return "sculpt_critique: it names the blank stretches";
@@ -187,7 +197,10 @@ export function createJournal(file) {
         }
         // A look asked for with the change has been looked at.
         if (input.look && answer?.look) st.since.look = 0;
-      } else if (tool === "sculpt_look" && answer?.ok !== false)
+      } else if (
+        (tool === "sculpt_look" || (tool === "sculpt_render" && !input?.file)) &&
+        answer?.ok !== false
+      )
         st.since.look = 0;
       else if (tool === "sculpt_critique") st.since.critique = 0;
       else if (tool === "sculpt_check") {

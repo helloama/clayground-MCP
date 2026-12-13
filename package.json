@@ -1,6 +1,6 @@
 {
   "name": "clayground-mcp",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "An MCP server that lets an AI agent sculpt 3D clay in the Clayground browser studio.",
   "license": "MIT",
   "type": "module",
@@ -11,11 +11,15 @@
     "mcp.mjs",
     "page.mjs",
     "journal.mjs",
+    "render.mjs",
     "examples",
     "pictures",
     "README.md",
     "LICENSE"
   ],
+  "scripts": {
+    "test": "node --test"
+  },
   "engines": {
     "node": ">=20"
   },
