@@ -36,9 +36,9 @@ import { openStudio, pictureSource, bytesOf } from "./page.mjs";
 import { createJournal } from "./journal.mjs";
 import { MATERIALS, STAGES, VIEWS, readGlb, renderParts, tile } from "./render.mjs";
 import { writeVideo, hasFfmpeg } from "./video.mjs";
-import { expand, GENERATED, HAIR_HELP, HAND_HELP } from "./generators.mjs";
+import { expand, GENERATED, HAIR_HELP, HAND_HELP, HEAD_HELP } from "./generators.mjs";
 
-const SERVER = { name: "clayground-studio", version: "2.5.0" };
+const SERVER = { name: "clayground-studio", version: "2.6.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const args = process.argv.slice(2);
@@ -182,19 +182,21 @@ const TOOLS = [
   {
     name: "sculpt_manual",
     description:
-      "Read how to sculpt in the Clayground studio. Start with no topic (or 'card' if your context is short), then read 'detail' (scales, studs, fur, wrinkles, arrays, lofts, and hand brushwork on the skin with the stroke op) and 'seeing' (normals, critique, compare, checkpoints) before sculpting. Topics: card (a short loop for small models), coordinates, shape, sweep, spin, fill, brush, layer, detail, camera, seeing, geo, workflow, recipes, looks (four art directions for characters), limits, all. And two that this server adds: hair (a whole head of hair from a few settings) and hand (a hand with jointed fingers).",
+      "Read how to sculpt in the Clayground studio. Start with no topic (or 'card' if your context is short), then read 'detail' (scales, studs, fur, wrinkles, arrays, lofts, and hand brushwork on the skin with the stroke op) and 'seeing' (normals, critique, compare, checkpoints) before sculpting. Topics: card (a short loop for small models), coordinates, shape, sweep, spin, fill, brush, layer, detail, camera, seeing, geo, workflow, recipes, looks (four art directions for characters), limits, all. And three that this server adds: head (a whole head with a face: eyes with lids, nose, lips, ears, creases), hair (a whole head of hair from a few settings) and hand (a hand with jointed fingers).",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string" } },
     },
     annotations: { readOnlyHint: true },
-    local: (o) => o.topic === "hair" || o.topic === "hand",
+    local: (o) => o.topic === "hair" || o.topic === "hand" || o.topic === "head",
     run: async (s, { topic }) =>
       topic === "hair"
         ? { text: HAIR_HELP }
         : topic === "hand"
           ? { text: HAND_HELP }
-          : { text: await s.call("help", topic) },
+          : topic === "head"
+            ? { text: HEAD_HELP }
+            : { text: await s.call("help", topic) },
   },
   {
     name: "sculpt_recipes",
@@ -308,7 +310,7 @@ const TOOLS = [
   {
     name: "sculpt_do",
     description:
-      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, stroke, layer, array, loft, texture, refine, recipe, armature, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). A `hair` op grows a whole head of hair (cap, flowing locks, bangs, buns or spikes) on its own fine layer: { do: 'hair', head: { at: [0, 0.5, 0], size: 0.25 }, style: 'bob' } (sculpt_manual topic 'hair'). A `hand` op makes a hand with a palm, jointed fingers and a thumb at a wrist, curled and spread as asked: { do: 'hand', at: [0.4, -0.1, 0], point: [0, -1, 0], palm: [0, 0, 1], length: 0.25, curl: 0.3 } (topic 'hand'). A `stroke` op is hand brushwork on the skin, the way a sculptor works in Nomad: { do: 'stroke', tool: 'crease', strokes: [[[x, y, z], ...], ...], radius: 0.03, pressure: 'taper' } lays each path onto the skin where it lies nearest (write the points roughly on the surface), turns every dab to face out of the skin, thins the ends like pen pressure, and makes all the strokes one undo step; hatch: { count, gap } builds a form up in rows and smooth softens it (topic 'detail'). Use it for wrinkles, lid folds, smile lines, sharpened edges (pinch), cheekbones and brows built in clay, and planes (flatten). Each is one undo step, except refine, recipe, armature, hair and hand (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
+      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, stroke, layer, array, loft, texture, refine, recipe, armature, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). A `hair` op grows a whole head of hair (cap, flowing locks, bangs, buns or spikes) on its own fine layer: { do: 'hair', head: { at: [0, 0.5, 0], size: 0.25 }, style: 'bob' } (sculpt_manual topic 'hair'). A `hand` op makes a hand with a palm, jointed fingers and a thumb at a wrist, curled and spread as asked: { do: 'hand', at: [0.4, -0.1, 0], point: [0, -1, 0], palm: [0, 0, 1], length: 0.25, curl: 0.3 } (topic 'hand'). A `head` op makes a whole head with a face laid out the way portrait sculptors block one in: cranium, jaw, cheekbones, eyes with an iris, pupil and lids in their sockets, a nose with wings and nostrils, lips with a cupid's bow, ears, brows and the creases that make a face read, in real, stylized or cartoon proportions: { do: 'head', at: [0, 1.6, 0], size: 0.25, style: 'stylized', smile: 0.4 } (topic 'head'); start a face from it and refine it with stroke ops rather than placing eye and nose shapes on a ball. A `stroke` op is hand brushwork on the skin, the way a sculptor works in Nomad: { do: 'stroke', tool: 'crease', strokes: [[[x, y, z], ...], ...], radius: 0.03, pressure: 'taper' } lays each path onto the skin where it lies nearest (write the points roughly on the surface), turns every dab to face out of the skin, thins the ends like pen pressure, and makes all the strokes one undo step; hatch: { count, gap } builds a form up in rows and smooth softens it (topic 'detail'). Use it for wrinkles, lid folds, smile lines, sharpened edges (pinch), cheekbones and brows built in clay, and planes (flatten). Each is one undo step, except refine, recipe, armature, hair, hand and head (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -335,7 +337,7 @@ const TOOLS = [
         throw new Error(
           "Pass ops: a list of operations, each with a `do` field.",
         );
-      // hair and hand become the studio's ordinary ops here.
+      // hair, hand and head become the studio's ordinary ops here.
       const made = [];
       const origin = []; // for each op sent: [the agent's op number, step within it]
       const prepared = ops.flatMap((op, i) => {
@@ -919,7 +921,7 @@ async function handle(message) {
         capabilities: { tools: {} },
         serverInfo: SERVER,
         instructions:
-          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. For hair and hands use the `hair` and `hand` ops (sculpt_manual topics 'hair' and 'hand') rather than building them from blobs. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome), or as a turntable video with sculpt_render { video: 'auto' }; use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
+          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. For a head and face, hair and hands use the `head`, `hair` and `hand` ops (sculpt_manual topics 'head', 'hair' and 'hand') rather than building them from blobs. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome), or as a turntable video with sculpt_render { video: 'auto' }; use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
       });
     }
     if (

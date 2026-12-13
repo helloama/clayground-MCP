@@ -30,6 +30,13 @@ function checkLimits(ops) {
         assert.ok(u >= 0.02 && u <= 0.9, `${op.shape} half-size ${u} in layer units`);
       }
     }
+    if (op.do === "stroke") {
+      assert.equal(op.space, "world");
+      const u = op.radius / scale;
+      assert.ok(u >= 0.005 && u <= 0.7, `stroke radius ${u} in layer units`);
+      assert.ok(op.within / scale <= 2, `stroke within ${op.within / scale} in layer units`);
+      assert.ok(op.strokes.length >= 1 && op.strokes.length <= 400);
+    }
     if (op.do === "loft") {
       assert.ok(op.path.length >= 2 && op.path.length === op.size.length);
       for (const s of op.size.flat()) {
@@ -49,7 +56,7 @@ function checkLimits(ops) {
 }
 
 test("generated ops are listed", () => {
-  assert.deepEqual(GENERATED, ["hair", "hand"]);
+  assert.deepEqual(GENERATED, ["hair", "hand", "head"]);
   assert.equal(expand({ do: "shape" }), null);
 });
 
@@ -105,7 +112,55 @@ test("a mirrored hand makes a second layer on the other side", () => {
   assert.ok(Math.abs(poses[0].position[0] + poses[1].position[0]) < 1e-3);
 });
 
+for (const style of ["real", "stylized", "cartoon"])
+  for (const size of [0.1, 0.6, 1.6])
+    test(`head ${style} at size ${size} stays inside the studio's limits`, () => {
+      const { ops, summary } = expand({ do: "head", at: [0, 1.2, 0], size, style, age: 0.6, neck: size === 0.6 ? 0.5 : 0 });
+      assert.equal(summary.made, "head");
+      assert.equal(summary.steps, ops.length);
+      // the head layer and the eyes layer
+      assert.equal(checkLimits(ops), 2);
+      const eyes = ops.filter((o) => o.shape === "eye");
+      assert.equal(eyes.length, 4, "two eyeballs, each with a cornea");
+      assert.ok(ops.some((o) => o.do === "stroke" && o.tool === "crease"), "creases laid on the skin");
+      assert.ok(ops.some((o) => o.do === "stroke" && o.tool === "clay" && o.color), "brows in clay");
+      // everything on the head layer comes before the eyes layer is added
+      const second = ops.findLastIndex((o) => o.do === "layer" && o.action === "add");
+      assert.ok(ops.slice(second).every((o) => o.do === "layer" || o.shape === "eye"));
+    });
+
+test("a head turns with facing and up, and stays the same for the same settings", () => {
+  const a = expand({ do: "head", at: [0, 1, 0], size: 0.5 });
+  const b = expand({ do: "head", at: [0, 1, 0], size: 0.5, facing: [1, 0, 0] });
+  assert.deepEqual(a, expand({ do: "head", at: [0, 1, 0], size: 0.5 }));
+  // the nose tip is the shape farthest along facing
+  const tip = (ops, f) => Math.max(...ops.filter((o) => o.do === "shape" && o.mode !== "cut").map((o) => o.at[0] * f[0] + o.at[1] * f[1] + o.at[2] * f[2]));
+  assert.ok(Math.abs(tip(a.ops, [0, 0, 1]) - tip(b.ops, [1, 0, 0])) < 1e-3);
+  checkLimits(b.ops);
+  checkLimits(expand({ do: "head", at: [0, 1, 0], size: 0.5, facing: [0, -0.3, 1], up: [0.2, 1, 0] }).ops);
+});
+
+test("head settings move the parts they name", () => {
+  const open = (o) => {
+    const cut = expand({ do: "head", at: [0, 0, 0], size: 1, ...o }).ops.find((op) => op.do === "sweep" && op.mode === "cut");
+    return Math.max(...cut.radius);
+  };
+  assert.ok(open({ open: 1 }) > open({ open: 0 }));
+  const ears = (o) => expand({ do: "head", at: [0, 0, 0], size: 1, ...o }).ops.filter((op) => op.shape === "ear").length;
+  assert.equal(ears({}), 2);
+  assert.equal(ears({ ears: 0 }), 0);
+  const brows = (o) => expand({ do: "head", at: [0, 0, 0], size: 1, ...o }).ops.filter((op) => op.do === "stroke" && op.tool === "clay").length;
+  assert.equal(brows({ brows: 0 }), 0);
+  const creases = (o) => expand({ do: "head", at: [0, 0, 0], size: 1, ...o }).ops.filter((op) => op.do === "stroke").length;
+  assert.ok(creases({ age: 1 }) > creases({ age: 0 }));
+});
+
 test("bad settings are refused with the field named", () => {
+  assert.throws(() => expand({ do: "head", at: [0, 1] }), /head.at/);
+  assert.throws(() => expand({ do: "head", at: [0, 1, 0], style: "anime" }), /head.style/);
+  assert.throws(() => expand({ do: "head", at: [0, 1, 0], eyes: 3 }), /head.eyes/);
+  assert.throws(() => expand({ do: "head", at: [0, 1, 0], facing: [0, 1, 0] }), /head.up/);
+  assert.throws(() => expand({ do: "head", at: [0, 1, 0], layer: "active" }), /head.layer/);
   assert.throws(() => expand({ do: "hair", head: { at: [0, 1] } }), /head/);
   assert.throws(() => expand({ do: "hair", head: { at: [0, 1, 0], size: 0.2 }, style: "mohawk" }), /style/);
   assert.throws(() => expand({ do: "hand", at: [0, 1, 0], point: [0, 0, 0], palm: [0, 0, 1] }), /point/);
