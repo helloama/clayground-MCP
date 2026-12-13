@@ -152,13 +152,22 @@ Pictures land in `~/clayground-agent` (or `CLAYGROUND_OUT`). `examples/psychedel
 
 ## Limits
 
-- About 128 MB of clay in the browser: a 128-voxel layer is about 15 MB. 12 layers, about 40 undo steps, six checkpoints.
-- Up to 2000 marks in one texture or array op. Marks thinner than about 1.2 voxels disappear; a finer layer fixes that.
+These are the studio's limits, the same for an agent as for a person sculpting by hand.
+
+- **Clay:** about 128 MB on a computer and 64 MB on a phone. A layer holds 32 to 192 voxels across its box (160 and 192 only on a computer): a 128-voxel layer is about 15 MB, a 192-voxel one about 50 MB. 16 layers, up to 40 undo steps (fewer when big layers fill the memory) and six checkpoints.
+- **Size of a mark:** in a layer's own units a shape's half-size runs 0.02 to 0.9 and a sweep's radius 0.01 to 0.6. A mark thinner than about 1.2 voxels disappears. For finer work, put the part on a small posed layer (`refine` does this in one op): a layer posed at scale 0.25 has voxels a quarter of the size, so its marks can be a quarter as thin.
+- **Marks in one op:** up to 2000 in one texture or array op.
 - Render passes need WebGL. On a computer with no graphics card the studio draws in software, and an op takes seconds, not milliseconds.
 - `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader. A 3-second draft video (72 frames at 320 pixels) takes about a minute and a half on four cores; a good one at 480 pixels, about four minutes.
 - `hair` and `hand` each take a layer of their own, so a character with both hands mirrored uses three. Long hair on a head bigger than about 0.4 across is more than one layer holds; the op says so and changes nothing.
 - `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature` and `stage` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
 - The critic reads surface detail (smooth stretches, thin spots). Whether the model looks like what it should is the agent's judgment of the pictures.
+
+### Why the detail stops at 192
+
+Clay is a grid of voxels, so each step finer costs the cube: a 384-voxel layer needs about 400 MB, three times what the whole sculpt may use on a computer, and a project file of about 850 MB. We tried it with the browser's limits switched off. The thinnest grooves come out a little crisper than at 192, and a whole face looks almost the same. A small posed layer at 192 already gives one part the same fineness for about 50 MB, so that is the way to go finer.
+
+![The same grooves and ridges at detail 128, 192 and 384](pictures/detail-128-192-384.png)
 
 ## Where the code comes from
 
