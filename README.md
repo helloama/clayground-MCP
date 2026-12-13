@@ -63,6 +63,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_state`       | Layers, camera, triangles, undo depth.                                                                                                    |
 | `sculpt_do`          | Run ops, then optionally look, in one call. A refused op names the field and the allowed range and changes nothing.                       |
 | `sculpt_look`        | Pictures of the clay as color, normals, depth, layers or silhouette, from any views, or closed in on a spot.                              |
+| `sculpt_render`      | A finished picture, rendered on this computer: soft studio light, real shadows, reflections, and clear resin, jelly, chrome or vinyl. `grey: true` shows the bare form. |
 | `sculpt_critique`    | Reads the surface: how much of the clay shows form at this scale, the biggest smooth stretches, and a heat map.                           |
 | `sculpt_check`       | Will it print? PASS or FAIL for each question a slicer asks, with one fix and a place for each FAIL.                                      |
 | `sculpt_compare`     | Scores the silhouette against a picture and draws where it differs.                                                                       |
@@ -101,6 +102,21 @@ The notebook is `journal.json` in the output folder. It keeps the goal and every
 
 The studio opens with a ball of clay. The bridge clears it before the first op (it says so), so a mug starts from nothing; send `{ "do": "new", "detail": 64 }` yourself to choose how fine the clay is.
 
+## Finished pictures: `sculpt_render`
+
+`sculpt_look` shows the studio's live view, drawn for working in. `sculpt_render` exports the sculpt as a GLB and renders it on this computer the way a portfolio or product shot looks: big soft lights that keep their place over the camera's shoulder, a seamless backdrop the model stands on with soft contact shadows, reflections, and see-through materials. It is a small path tracer in plain JavaScript (`render.mjs`), with no packages and no graphics card, using every core.
+
+- `grey: true` renders every layer in one neutral clay, the way sculptors judge form: no paint to hide a weak shape. Use it after each big change of shape.
+- `stage`: `studio` (neutral grey, soft key and rim light), `product` (bright pastel seamless, soft overhead light), `sunlit` (warm low sun, crisp shadow), `dark` (deep backdrop, colored rims). `backdrop` takes a color or a `[top, bottom]` pair.
+- `materials` by layer name, or `"*"` for all: `clay`, `matte`, `satin`, `vinyl`, `gloss`, `ceramic`, `pearl`, `wax`, `chrome`, `metal`, `gold`, `silver`, `copper`, `resin`, `jelly`, `frosted`, `glass`, `glow`, or `{ "kind": "resin", "color": "#ff3046", "roughness": 0.05 }`. A layer with none takes the nearest to its studio finish.
+- `views` (up to four, side by side), or `turntable: 8` for a sheet of views round the model. `quality`: `draft` (a few seconds), `good`, `final` (a minute or two).
+- `file` renders any GLB on this computer, with no studio at all.
+
+```
+sculpt_render { "grey": true, "views": ["front", "side", "three-quarter"], "quality": "draft" }
+sculpt_render { "stage": "product", "backdrop": ["#ffe9ec", "#f7cfd6"], "materials": { "*": "jelly" }, "quality": "final" }
+```
+
 ## Without an MCP client
 
 An agent that already has a browser tool (Claude in Chrome, Playwright) needs none of this. Open [clayvr.com/sculpt](https://www.clayvr.com/sculpt), run `clayground.help()` in the page and follow it. `window.clayground` is the same door these tools use.
@@ -121,6 +137,8 @@ Pictures land in `~/clayground-agent` (or `CLAYGROUND_OUT`). `examples/psychedel
 - About 128 MB of clay in the browser: a 128-voxel layer is about 15 MB. 12 layers, about 40 undo steps, six checkpoints.
 - Up to 2000 marks in one texture or array op. Marks thinner than about 1.2 voxels disappear; a finer layer fixes that.
 - Render passes need WebGL. On a computer with no graphics card the studio draws in software, and an op takes seconds, not milliseconds.
+- `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader.
+- `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature` and `stage` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
 - The critic reads surface detail (smooth stretches, thin spots). Whether the model looks like what it should is the agent's judgment of the pictures.
 
 ## Where the code comes from

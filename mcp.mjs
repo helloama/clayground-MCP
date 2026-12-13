@@ -29,13 +29,14 @@
  * stderr, never stdout.
  */
 import { createInterface } from "node:readline";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { openStudio, pictureSource, bytesOf } from "./page.mjs";
 import { createJournal } from "./journal.mjs";
+import { MATERIALS, STAGES, VIEWS, readGlb, renderParts, tile } from "./render.mjs";
 
-const SERVER = { name: "clayground-studio", version: "2.2.0" };
+const SERVER = { name: "clayground-studio", version: "2.3.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const args = process.argv.slice(2);
@@ -117,7 +118,7 @@ function present(value, s, label = "picture") {
             continue;
           }
           const file = join(
-            s.out,
+            s?.out ?? OUT,
             `${String(++saved).padStart(3, "0")}-${label}-${String(key ?? "image").replace(/[^a-z0-9]+/gi, "-")}.${type === "image/jpeg" ? "jpg" : "png"}`,
           );
           writeFileSync(file, bytesOf(x));
@@ -383,6 +384,142 @@ const TOOLS = [
       }),
   },
   {
+    name: "sculpt_render",
+    description:
+      "A finished picture of the sculpt, the way a portfolio or product shot looks, rendered on this computer with real soft shadows, reflections and clear materials: big soft lights, a seamless backdrop the model stands on, chrome that mirrors the room, resin and jelly you can see through. The studio's own pictures (sculpt_look) are drawn live for working; judge the work and show it with this. grey: true renders every layer in one neutral clay, which is how sculptors judge form (no paint to hide a weak shape): use it after each big change of shape. Stages: " +
+      Object.entries(STAGES)
+        .map(([k, v]) => `${k} (${v.about})`)
+        .join("; ") +
+      ". Materials, by layer name or '*' for all (a layer with none takes the nearest to its studio finish): " +
+      Object.entries(MATERIALS)
+        .map(([k, v]) => `${k} (${v.about})`)
+        .join("; ") +
+      ". A material can also be { kind, color: '#rrggbb', roughness }. quality: draft (fast, a few seconds), good (default), final (slow, clean). It exports the sculpt as a GLB and renders that, so it shows exactly what a download would hold. `file` renders a GLB on this computer instead, with no studio.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        views: {
+          type: "array",
+          items: {},
+          description: `Up to 4: ${Object.keys(VIEWS).join(", ")} or { azimuth, elevation }. Default: three-quarter.`,
+        },
+        stage: { type: "string", enum: Object.keys(STAGES) },
+        grey: {
+          type: "boolean",
+          description: "Every layer in one neutral grey clay, to judge the form.",
+        },
+        materials: {
+          type: "object",
+          description:
+            "Layer name (or '*') to a material name or { kind, color, roughness }.",
+        },
+        backdrop: {
+          description:
+            "The backdrop color '#rrggbb', or [top, bottom] for a gradient.",
+        },
+        quality: { type: "string", enum: ["draft", "good", "final"] },
+        size: {
+          type: "number",
+          description: "Longest side in pixels, 128 to 2000.",
+        },
+        turntable: {
+          type: "number",
+          description:
+            "Instead of views: this many pictures round the model (4 to 12), on one sheet.",
+        },
+        zoom: { type: "number", description: "1 frames the whole model; 2 is twice as close." },
+        hide: {
+          type: "array",
+          items: { type: "string" },
+          description: "Layer names to leave out.",
+        },
+        file: {
+          type: "string",
+          description: "A .glb on this computer to render instead of the studio's sculpt.",
+        },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    local: (o) => typeof o.file === "string" && o.file.length > 0,
+    run: async (s, o) => {
+      const started = Date.now();
+      const QUALITY = {
+        draft: { samples: 12, size: 420 },
+        good: { samples: 40, size: 720 },
+        final: { samples: 160, size: 1100 },
+      };
+      const q = QUALITY[o.quality ?? "good"] ?? QUALITY.good;
+      let bytes,
+        finishes = null,
+        exported = null;
+      if (o.file) bytes = readFileSync(o.file);
+      else {
+        const st = await s.call("state");
+        finishes = Object.fromEntries(
+          (st.layers ?? [])
+            .filter((l) => typeof l.finish === "string")
+            .map((l) => [l.name, l.finish]),
+        );
+        exported = (await s.export("glb")).path;
+        bytes = readFileSync(exported);
+      }
+      const parts = readGlb(bytes);
+      const turntable = o.turntable
+        ? Math.max(4, Math.min(12, Math.round(o.turntable)))
+        : 0;
+      const views = turntable
+        ? [null]
+        : (Array.isArray(o.views) && o.views.length ? o.views : ["three-quarter"]).slice(0, 4);
+      const count = turntable || views.length;
+      // A sheet of many stays a sensible size: each picture gets smaller.
+      const size = Math.max(
+        128,
+        Math.min(2000, Math.round((o.size ?? q.size) / (count > 2 ? Math.sqrt(count / 2) : 1))),
+      );
+      const common = {
+        stage: o.stage ?? "studio",
+        grey: o.grey === true,
+        materials: o.materials,
+        backdrop: o.backdrop,
+        finishes,
+        hide: o.hide,
+        zoom: o.zoom,
+        samples: q.samples,
+        size,
+      };
+      const pictures = [];
+      let made;
+      if (turntable) {
+        made = await renderParts(parts, {
+          ...common,
+          view: { azimuth: 0, elevation: 8 },
+          frames: turntable,
+          samples: Math.max(8, Math.round(q.samples / 2)),
+        });
+        pictures.push(...made.frames);
+      } else
+        for (const view of views) {
+          made = await renderParts(parts, { ...common, view });
+          pictures.push(made);
+        }
+      const sheet =
+        pictures.length === 1
+          ? pictures[0]
+          : tile(pictures, turntable ? Math.min(4, Math.ceil(Math.sqrt(turntable))) : pictures.length);
+      return {
+        ok: true,
+        stage: made.stage,
+        materials: made.materials,
+        views: turntable ? `turntable of ${turntable}` : views,
+        seconds: Math.round((Date.now() - started) / 100) / 10,
+        ...(o.file ? { file: o.file } : { exported }),
+        picture: {
+          dataUrl: `data:image/png;base64,${Buffer.from(sheet.png).toString("base64")}`,
+        },
+      };
+    },
+  },
+  {
     name: "sculpt_critique",
     description:
       "A critic's reading of the work in one view: the share of the clay that shows form or texture at this scale, the biggest smooth stretches with the clay point under each (put the next detail there), and a heat picture (smooth is cool blue, worked is warm). Run it after each stage.",
@@ -566,6 +703,16 @@ const TOOLS = [
   },
 ];
 
+/** What to use instead of a tool the studio at this address cannot run yet. */
+const FALLBACK = {
+  sculpt_looks:
+    "build from sculpt_recipes and judge the result with sculpt_render (grey: true for the form, then a stage and material)",
+  sculpt_style_check:
+    "judge the colors from a sculpt_render picture: one dominant color, two or three color families",
+  sculpt_craft_check:
+    "render grey from front, side and three-quarter with sculpt_render and look for an outline that is one lump, two sides that match to the voxel, and a straight stack with no lean",
+};
+
 /* ---------- JSON-RPC over stdio ---------- */
 
 const send = (message) =>
@@ -583,9 +730,11 @@ async function callTool(name, input) {
     throw Object.assign(new Error(`Unknown tool ${name}`), { code: -32602 });
   return alone(async () => {
     try {
-      const s = await studio();
+      const local = tool.local?.(input ?? {}) === true;
+      const s = local ? null : await studio();
+      if (local) mkdirSync(OUT, { recursive: true });
       const notes = [];
-      if (!started) {
+      if (!local && !started) {
         started = true;
         const have = await s.call("state").catch(() => null);
         untouched = have?.undo === 0;
@@ -639,7 +788,14 @@ async function callTool(name, input) {
         ],
       };
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      let message = e instanceof Error ? e.message : String(e);
+      // A tool whose door function the studio at this address does not have
+      // yet: say so plainly, so the agent stops retrying it and works on.
+      const missing = /clayground\.(\w+) is not a function/.exec(message);
+      if (missing)
+        message = `The studio at ${config.url ?? process.env.CLAYGROUND_URL ?? "https://www.clayvr.com/sculpt"} does not have clayground.${missing[1]} yet, so ${name} cannot run there (it comes with a studio update that is not live yet). Carry on without it: ${
+          FALLBACK[name] ?? "sculpt_look and sculpt_render show the work"
+        }.`;
       log(`${name}: ${message.slice(0, 200)}`);
       return {
         isError: true,
@@ -665,7 +821,7 @@ async function handle(message) {
         capabilities: { tools: {} },
         serverInfo: SERVER,
         instructions:
-          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. Work in short runs with sculpt_do and look between them with `look`; use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
+          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome); use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
       });
     }
     if (
@@ -676,7 +832,7 @@ async function handle(message) {
     if (method === "ping") return reply({});
     if (method === "tools/list")
       return reply({
-        tools: TOOLS.map(({ run: _run, ...tool }) => tool),
+        tools: TOOLS.map(({ run: _run, show: _show, local: _local, ...tool }) => tool),
       });
     if (method === "tools/call")
       return reply(await callTool(params?.name, params?.arguments));
