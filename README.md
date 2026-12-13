@@ -72,7 +72,20 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_script`      | Run your own code in the page, with `clayground` in scope.                                                                                |
 | `sculpt_export`      | GLB, OBJ, STL, PNG or `.clayweb` into the output folder.                                                                                  |
 
-What the ops can do, in short: one `texture` op lays hundreds of marks (scales, plates, studs, fur, wrinkles, pores) as a single undo step. `array` repeats a shape along a ring, a line, a path or over the skin. `loft` stretches fins, petals and ears. `refine` moves one part of a model to a finer layer so it can take two to four times the detail. `surface` and `nearest` tell the agent where the skin is without a picture. The whole manual is plain text at [clayvr.com/llms-full.txt](https://www.clayvr.com/llms-full.txt).
+What the ops can do, in short: one `stroke` op is hand brushwork on the skin: crease, pinch, clay, flatten, inflate or any other brush along paths that are laid onto the surface, each dab facing out of it, with pen pressure that thins the ends, rows built side by side (`hatch`) and a smoothing pass, all as one undo step. One `texture` op lays hundreds of marks (scales, plates, studs, fur, wrinkles, pores) as a single undo step. `array` repeats a shape along a ring, a line, a path or over the skin. `loft` stretches fins, petals and ears. `refine` moves one part of a model to a finer layer so it can take two to four times the detail. `surface` and `nearest` tell the agent where the skin is without a picture. The whole manual is plain text at [clayvr.com/llms-full.txt](https://www.clayvr.com/llms-full.txt).
+
+### Brushwork on the skin
+
+A sculptor in Nomad works a face in strokes: creases that thin at both ends, clay laid on in rows and softened, edges pinched sharp. The `stroke` op gives an agent the same strokes. The agent writes its paths roughly where the surface is, and the studio lays them onto the skin, so a stroke into an eye socket or around a cheek lands where it should.
+
+```json
+{ "do": "stroke", "tool": "crease", "radius": 0.03, "pressure": "taper", "mirror": "x",
+  "strokes": [[[0.05, -0.04, 0.42], [0.09, -0.1, 0.41], [0.11, -0.16, 0.38]]] }
+```
+
+Both heads below got the same paths, from the same guess at where the skin is. With `brush`, the lips fell inside the jaw and vanished, and the cheekbones came out as slabs facing forward. With `stroke`, they landed on the skin.
+
+![The same head and the same rough paths, drawn with brush (top) and with stroke (bottom)](pictures/brush-vs-stroke.jpg)
 
 ## Looks
 
@@ -156,11 +169,11 @@ These are the studio's limits, the same for an agent as for a person sculpting b
 
 - **Clay:** about 128 MB on a computer and 64 MB on a phone. A layer holds 32 to 192 voxels across its box (160 and 192 only on a computer): a 128-voxel layer is about 15 MB, a 192-voxel one about 50 MB. 16 layers, up to 40 undo steps (fewer when big layers fill the memory) and six checkpoints.
 - **Size of a mark:** in a layer's own units a shape's half-size runs 0.02 to 0.9 and a sweep's radius 0.01 to 0.6. A mark thinner than about 1.2 voxels disappears. For finer work, put the part on a small posed layer (`refine` does this in one op): a layer posed at scale 0.25 has voxels a quarter of the size, so its marks can be a quarter as thin.
-- **Marks in one op:** up to 2000 in one texture or array op.
+- **Marks in one op:** up to 2000 in one texture or array op; up to 400 strokes and 20,000 brush dabs in one stroke op. A stroke reads the skin as it was before the op, so a stroke that rides on another one goes in the next op.
 - Render passes need WebGL. On a computer with no graphics card the studio draws in software, and an op takes seconds, not milliseconds.
 - `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader. A 3-second draft video (72 frames at 320 pixels) takes about a minute and a half on four cores; a good one at 480 pixels, about four minutes.
 - `hair` and `hand` each take a layer of their own, so a character with both hands mirrored uses three. Long hair on a head bigger than about 0.4 across is more than one layer holds; the op says so and changes nothing.
-- `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature` and `stage` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
+- `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature`, `stage` and `stroke` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
 - The critic reads surface detail (smooth stretches, thin spots). Whether the model looks like what it should is the agent's judgment of the pictures.
 
 ### Why the detail stops at 192
