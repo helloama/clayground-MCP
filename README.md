@@ -55,7 +55,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 
 | Tool                 | What it does                                                                                                                              |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `craft`, `limits`, `all`).   |
+| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `craft`, `hair`, `hand`, `limits`, `all`). |
 | `sculpt_recipes`     | Lists the recipes (vase, mug, planter, fella and the five looks), or shows one with every setting's range, unit and default.              |
 | `sculpt_looks`       | The five looks (`grin`, `balloon`, `goo`, `bruiser`, `trip`): shapes, proportions, palette, material, stage and ideas for each.           |
 | `sculpt_style_check` | Reads the colors on the skin against a look and says PASS or FAIL, with one fix for each FAIL.                                            |
@@ -63,7 +63,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_state`       | Layers, camera, triangles, undo depth.                                                                                                    |
 | `sculpt_do`          | Run ops, then optionally look, in one call. A refused op names the field and the allowed range and changes nothing.                       |
 | `sculpt_look`        | Pictures of the clay as color, normals, depth, layers or silhouette, from any views, or closed in on a spot.                              |
-| `sculpt_render`      | A finished picture, rendered on this computer: soft studio light, real shadows, reflections, and clear resin, jelly, chrome or vinyl. `grey: true` shows the bare form. |
+| `sculpt_render`      | A finished picture, rendered on this computer: soft studio light, real shadows, reflections, and clear resin, jelly, chrome or vinyl. `grey: true` shows the bare form. `video` saves a turntable MP4 or GIF. |
 | `sculpt_critique`    | Reads the surface: how much of the clay shows form at this scale, the biggest smooth stretches, and a heat map.                           |
 | `sculpt_check`       | Will it print? PASS or FAIL for each question a slicer asks, with one fix and a place for each FAIL.                                      |
 | `sculpt_compare`     | Scores the silhouette against a picture and draws where it differs.                                                                       |
@@ -102,6 +102,22 @@ The notebook is `journal.json` in the output folder. It keeps the goal and every
 
 The studio opens with a ball of clay. The bridge clears it before the first op (it says so), so a mug starts from nothing; send `{ "do": "new", "detail": 64 }` yourself to choose how fine the clay is.
 
+## Hair and hands in one op
+
+Hair and hands are where hand-built sculpts look most like a beginner's: a smooth cap with a few blobs for bangs, and mitts for hands. `sculpt_do` takes two ops that build them the way a character sculptor does, and that the studio runs as ordinary shapes, lofts and sweeps on their own layer, so `undo` and every other tool work on them as usual.
+
+- `hair` grows a head of hair from the head's place and size: a cap that frames the face, then 18 to 22 flat locks that run from the crown over the skull and fall with weight, bangs swept by the part, and buns if asked. `style`: `short`, `bob`, `long`, `swept` or `spiky`; `drop`, `volume`, `bangs`, `part`, `flip`, `buns`, `color` and `seed` change it.
+- `hand` makes a hand at the wrist: a palm with a thumb pad and knuckles in an arc, jointed fingers that taper, and a thumb off the side of the palm. `fingers` (3, 4 or 5), `curl`, `spread`, `thumb`, `chunk` and `nails` shape it, and `mirror: "x"` makes the other hand too.
+
+```
+sculpt_do { "ops": [
+  { "do": "hair", "head": { "at": [0, 1.62, 0.02], "size": [0.21, 0.24, 0.22] }, "style": "bob", "color": "#2b2230" },
+  { "do": "hand", "at": [0.42, 1.08, 0.02], "point": [0.3, -1, 0.1], "palm": [-1, 0, 0.2], "curl": 0.35, "mirror": "x" }
+] }
+```
+
+The answer says how many steps each one made and on which layer, and one `undo` per step takes it away. `sculpt_manual { "topic": "hair" }` and `{ "topic": "hand" }` give every setting.
+
 ## Finished pictures: `sculpt_render`
 
 `sculpt_look` shows the studio's live view, drawn for working in. `sculpt_render` exports the sculpt as a GLB and renders it on this computer the way a portfolio or product shot looks: big soft lights that keep their place over the camera's shoulder, a seamless backdrop the model stands on with soft contact shadows, reflections, and see-through materials. It is a small path tracer in plain JavaScript (`render.mjs`), with no packages and no graphics card, using every core.
@@ -110,11 +126,13 @@ The studio opens with a ball of clay. The bridge clears it before the first op (
 - `stage`: `studio` (neutral grey, soft key and rim light), `product` (bright pastel seamless, soft overhead light), `sunlit` (warm low sun, crisp shadow), `dark` (deep backdrop, colored rims). `backdrop` takes a color or a `[top, bottom]` pair.
 - `materials` by layer name, or `"*"` for all: `clay`, `matte`, `satin`, `vinyl`, `gloss`, `ceramic`, `pearl`, `wax`, `chrome`, `metal`, `gold`, `silver`, `copper`, `resin`, `jelly`, `frosted`, `glass`, `glow`, or `{ "kind": "resin", "color": "#ff3046", "roughness": 0.05 }`. A layer with none takes the nearest to its studio finish.
 - `views` (up to four, side by side), or `turntable: 8` for a sheet of views round the model. `quality`: `draft` (a few seconds), `good`, `final` (a minute or two).
+- `video: "auto"` renders one smooth turn of the model and saves it as an MP4 (when ffmpeg is on this computer) or an animated GIF, for a portfolio, a post or a store page. `duration` is the length of the turn in seconds (1 to 10). The noise pattern stays still from frame to frame, so the video does not shimmer.
 - `file` renders any GLB on this computer, with no studio at all.
 
 ```
 sculpt_render { "grey": true, "views": ["front", "side", "three-quarter"], "quality": "draft" }
 sculpt_render { "stage": "product", "backdrop": ["#ffe9ec", "#f7cfd6"], "materials": { "*": "jelly" }, "quality": "final" }
+sculpt_render { "video": "auto", "duration": 4, "quality": "good" }
 ```
 
 ## Without an MCP client
@@ -137,7 +155,8 @@ Pictures land in `~/clayground-agent` (or `CLAYGROUND_OUT`). `examples/psychedel
 - About 128 MB of clay in the browser: a 128-voxel layer is about 15 MB. 12 layers, about 40 undo steps, six checkpoints.
 - Up to 2000 marks in one texture or array op. Marks thinner than about 1.2 voxels disappear; a finer layer fixes that.
 - Render passes need WebGL. On a computer with no graphics card the studio draws in software, and an op takes seconds, not milliseconds.
-- `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader.
+- `sculpt_render` works on the CPU: a good picture of a 200,000-triangle sculpt takes about 10 to 30 seconds on four cores, a final one a minute or two. It renders what the GLB export holds, so a layer's finish shows as the nearest render material, not the studio's exact shader. A 3-second draft video (72 frames at 320 pixels) takes about a minute and a half on four cores; a good one at 480 pixels, about four minutes.
+- `hair` and `hand` each take a layer of their own, so a character with both hands mirrored uses three. Long hair on a head bigger than about 0.4 across is more than one layer holds; the op says so and changes nothing.
 - `sculpt_looks`, `sculpt_style_check`, `sculpt_craft_check` and the `armature` and `stage` ops need a studio build that has them. On one that does not, the tool says so and names what to use instead.
 - The critic reads surface detail (smooth stretches, thin spots). Whether the model looks like what it should is the agent's judgment of the pictures.
 

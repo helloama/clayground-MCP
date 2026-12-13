@@ -35,8 +35,10 @@ import { join } from "node:path";
 import { openStudio, pictureSource, bytesOf } from "./page.mjs";
 import { createJournal } from "./journal.mjs";
 import { MATERIALS, STAGES, VIEWS, readGlb, renderParts, tile } from "./render.mjs";
+import { writeVideo, hasFfmpeg } from "./video.mjs";
+import { expand, GENERATED, HAIR_HELP, HAND_HELP } from "./generators.mjs";
 
-const SERVER = { name: "clayground-studio", version: "2.3.0" };
+const SERVER = { name: "clayground-studio", version: "2.4.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const args = process.argv.slice(2);
@@ -180,13 +182,19 @@ const TOOLS = [
   {
     name: "sculpt_manual",
     description:
-      "Read how to sculpt in the Clayground studio. Start with no topic (or 'card' if your context is short), then read 'detail' (scales, studs, fur, wrinkles, arrays, lofts) and 'seeing' (normals, critique, compare, checkpoints) before sculpting. Topics: card (a short loop for small models), coordinates, shape, sweep, spin, fill, brush, layer, detail, camera, seeing, geo, workflow, recipes, looks (four art directions for characters), limits, all.",
+      "Read how to sculpt in the Clayground studio. Start with no topic (or 'card' if your context is short), then read 'detail' (scales, studs, fur, wrinkles, arrays, lofts) and 'seeing' (normals, critique, compare, checkpoints) before sculpting. Topics: card (a short loop for small models), coordinates, shape, sweep, spin, fill, brush, layer, detail, camera, seeing, geo, workflow, recipes, looks (four art directions for characters), limits, all. And two that this server adds: hair (a whole head of hair from a few settings) and hand (a hand with jointed fingers).",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string" } },
     },
     annotations: { readOnlyHint: true },
-    run: async (s, { topic }) => ({ text: await s.call("help", topic) }),
+    local: (o) => o.topic === "hair" || o.topic === "hand",
+    run: async (s, { topic }) =>
+      topic === "hair"
+        ? { text: HAIR_HELP }
+        : topic === "hand"
+          ? { text: HAND_HELP }
+          : { text: await s.call("help", topic) },
   },
   {
     name: "sculpt_recipes",
@@ -300,7 +308,7 @@ const TOOLS = [
   {
     name: "sculpt_do",
     description:
-      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, layer, array, loft, texture, refine, recipe, armature, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). Each is one undo step, except refine, recipe and armature (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
+      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, layer, array, loft, texture, refine, recipe, armature, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). A `hair` op grows a whole head of hair (cap, flowing locks, bangs, buns or spikes) on its own fine layer: { do: 'hair', head: { at: [0, 0.5, 0], size: 0.25 }, style: 'bob' } (sculpt_manual topic 'hair'). A `hand` op makes a hand with a palm, jointed fingers and a thumb at a wrist, curled and spread as asked: { do: 'hand', at: [0.4, -0.1, 0], point: [0, -1, 0], palm: [0, 0, 1], length: 0.25, curl: 0.3 } (topic 'hand'). Each is one undo step, except refine, recipe, armature, hair and hand (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -327,13 +335,62 @@ const TOOLS = [
         throw new Error(
           "Pass ops: a list of operations, each with a `do` field.",
         );
-      const prepared = ops.map((op) =>
-        op?.do === "reference" && typeof op.src === "string"
-          ? { ...op, src: pictureSource(op.src) }
-          : op,
-      );
-      const answer = await s.run(prepared, { keepGoing: keepGoing === true });
+      // hair and hand become the studio's ordinary ops here.
+      const made = [];
+      const origin = []; // for each op sent: [the agent's op number, step within it]
+      const prepared = ops.flatMap((op, i) => {
+        const one = (list) => {
+          list.forEach((_, k) => origin.push([i, k]));
+          return list;
+        };
+        if (op?.do === "reference" && typeof op.src === "string")
+          return one([{ ...op, src: pictureSource(op.src) }]);
+        if (GENERATED.includes(op?.do)) {
+          let g;
+          try {
+            g = expand(op);
+          } catch (e) {
+            throw new Error(`op ${i + 1} (${op.do}): ${e.message}; nothing was changed`);
+          }
+          made.push({ op: i + 1, ...g.summary });
+          return one(g.ops);
+        }
+        return one([op]);
+      });
+      let answer = await s.run(prepared, { keepGoing: keepGoing === true });
+      if (made.length && Array.isArray(answer?.results)) {
+        // Back to the agent's own numbering: one result per op it wrote.
+        const results = ops.map(() => null);
+        answer.results.forEach((r, k) => {
+          const [i, step] = origin[k];
+          const g = made.find((m) => m.op === i + 1);
+          if (!g) results[i] = r;
+          else if (!r.ok) results[i] = { ...r, error: `${g.made}, step ${step + 1} of ${g.steps}: ${r.error}` };
+          else if (!results[i] || results[i].ok) results[i] = { ok: true, made: g.made, steps: step + 1 };
+        });
+        const at = answer.failedAt;
+        answer = {
+          ...answer,
+          done: results.filter((r) => r?.ok).length,
+          results: results.filter(Boolean),
+          ...(at !== undefined
+            ? {
+                failedAt: origin[at][0],
+                error: results[origin[at][0]]?.error ?? answer.error,
+                ...(made.some((m) => m.op === origin[at][0] + 1)
+                  ? { undo: `the ${origin[at][1]} steps of it before that were kept; undo ${origin[at][1]} to take them away` }
+                  : {}),
+              }
+            : {}),
+        };
+      }
       const slim = {
+        ...(made.length
+          ? {
+              generated: made,
+              note: `${made.map((m) => `${m.made} on layer "${m.layer}" took ${m.steps} steps`).join("; ")}; undo that many to take it away.`,
+            }
+          : {}),
         ...answer,
         state: answer.state && {
           ...answer.state,
@@ -427,6 +484,16 @@ const TOOLS = [
           description:
             "Instead of views: this many pictures round the model (4 to 12), on one sheet.",
         },
+        video: {
+          type: "string",
+          enum: ["mp4", "gif", "auto"],
+          description:
+            "Instead of pictures: a turntable video, one smooth turn of the model, saved as a file (mp4 when ffmpeg is on this computer, otherwise gif; auto picks). Slow: about one to four minutes. The answer gives the file and its first frame.",
+        },
+        duration: {
+          type: "number",
+          description: "How many seconds one turn of the video takes, 1 to 10 (default 3).",
+        },
         zoom: { type: "number", description: "1 frames the whole model; 2 is twice as close." },
         hide: {
           type: "array",
@@ -487,6 +554,37 @@ const TOOLS = [
         samples: q.samples,
         size,
       };
+      if (o.video) {
+        // One smooth turn. Frames are cheaper than stills (fewer samples, one
+        // noise pattern throughout so it does not crawl) and smaller.
+        const length = Math.max(1, Math.min(10, Number(o.duration ?? 3)));
+        const fps = o.video === "gif" || (o.video === "auto" && !hasFfmpeg()) ? 15 : 24;
+        const frames = Math.round(length * fps);
+        const vsize = Math.max(240, Math.min(1080, Math.round(o.size ?? { draft: 320, good: 480, final: 720 }[o.quality ?? "good"] ?? 480)));
+        const turn = await renderParts(parts, {
+          ...common,
+          size: vsize,
+          view: { azimuth: 0, elevation: 8 },
+          frames,
+          steady: true,
+          samples: Math.max(6, Math.round(q.samples / 3)),
+        });
+        const name = join(s?.out ?? OUT, `turntable-${Date.now()}`);
+        const saved = await writeVideo(turn.frames, name, { fps, format: o.video });
+        return {
+          ok: true,
+          stage: turn.stage,
+          materials: turn.materials,
+          video: saved.path,
+          format: saved.format,
+          frames,
+          seconds: Math.round((Date.now() - started) / 100) / 10,
+          ...(o.file ? { file: o.file } : { exported }),
+          picture: {
+            dataUrl: `data:image/png;base64,${Buffer.from(turn.frames[0].png).toString("base64")}`,
+          },
+        };
+      }
       const pictures = [];
       let made;
       if (turntable) {
@@ -821,7 +919,7 @@ async function handle(message) {
         capabilities: { tools: {} },
         serverInfo: SERVER,
         instructions:
-          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome); use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
+          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. For hair and hands use the `hair` and `hand` ops (sculpt_manual topics 'hair' and 'hand') rather than building them from blobs. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome), or as a turntable video with sculpt_render { video: 'auto' }; use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
       });
     }
     if (
