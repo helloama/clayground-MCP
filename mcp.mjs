@@ -38,7 +38,12 @@ import { MATERIALS, STAGES, VIEWS, readGlb, renderParts, tile } from "./render.m
 import { writeVideo, hasFfmpeg } from "./video.mjs";
 import { expand, GENERATED, HAIR_HELP, HAND_HELP, HEAD_HELP } from "./generators.mjs";
 
-const SERVER = { name: "clayground-studio", version: "2.6.0" };
+import { createStudy, probe } from "./studies.mjs";
+
+const lesson = () => readFileSync(new URL("./skills/clayground-sculpting/SKILL.md", import.meta.url), "utf8");
+let study = createStudy();
+
+const SERVER = { name: "clayground-studio", version: "2.7.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const args = process.argv.slice(2);
@@ -182,21 +187,40 @@ const TOOLS = [
   {
     name: "sculpt_manual",
     description:
-      "Read how to sculpt in the Clayground studio. Start with no topic (or 'card' if your context is short), then read 'detail' (scales, studs, fur, wrinkles, arrays, lofts, and hand brushwork on the skin with the stroke op) and 'seeing' (normals, critique, compare, checkpoints) before sculpting. Topics: card (a short loop for small models), coordinates, shape, sweep, spin, fill, brush, layer, detail, camera, seeing, geo, workflow, recipes, looks (four art directions for characters), limits, all. And three that this server adds: head (a whole head with a face: eyes with lids, nose, lips, ears, creases), hair (a whole head of hair from a few settings) and hand (a hand with jointed fingers).",
+      "Start with no arguments or topic 'artist' for the bundled sculpting skill, available offline. Read 'lanternfish' for worked batches and review notes, 'start' for Studio API basics, 'card' for the short loop. Topics include shape, sweep, layer, detail, seeing, workflow, craft, recipes, looks, armature, limits, head, hair, hand and all.",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string" } },
     },
     annotations: { readOnlyHint: true },
-    local: (o) => o.topic === "hair" || o.topic === "hand" || o.topic === "head",
-    run: async (s, { topic }) =>
-      topic === "hair"
-        ? { text: HAIR_HELP }
-        : topic === "hand"
-          ? { text: HAND_HELP }
-          : topic === "head"
-            ? { text: HEAD_HELP }
-            : { text: await s.call("help", topic) },
+    local: ({ topic }) =>
+      !topic || ["artist", "lanternfish", "head", "hair", "hand"].includes(topic),
+    run: async (s, { topic }) => {
+      if (!topic || topic === "artist") return { text: lesson() };
+      if (topic === "lanternfish") {
+        const { block, lift, expression, finish } = await import("./examples/lanternfish.mjs");
+        return {
+          text: [
+            "Study only. The first batch resets the scene. Use a fresh session for reproduction.",
+            "1. Send this to sculpt_do. Inspect sculpt_study phase silhouette for the bulb touching the head.",
+            JSON.stringify({ ops: block }),
+            "2. Lift the light. Repeat phase silhouette with compare:true. Check for air above the forehead.",
+            JSON.stringify({ ops: lift }),
+            "3. Follow the gaze and underbite in sculpt_study phase form.",
+            JSON.stringify({ ops: expression }),
+            '4. Check contacts with sculpt_probe {"layer":"Reef","points":[[0.40,-0.159,0.415]]}. Add the marks, then inspect phase finish.',
+            JSON.stringify({ ops: finish }),
+            "5. Save the editable clayground project. Try this sculpt_render input.",
+            JSON.stringify({ stage: "studio", backdrop: ["#81dfe1", "#84aafa"], views: [{azimuth:27,elevation:6}], materials: { "*":"satin", Ink:"gloss", Eyes:"vinyl", Spots:"pearl", Light:"glow", Fins:"vinyl" } }),
+          ].join("\n"),
+        };
+      }
+      if (topic === "hair") return { text: HAIR_HELP };
+      if (topic === "hand") return { text: HAND_HELP };
+      if (topic === "head") return { text: HEAD_HELP };
+      const text = await s.call("help", topic);
+      return { text: topic === "all" ? lesson() + "\n\n" + text : text };
+    },
   },
   {
     name: "sculpt_recipes",
@@ -283,7 +307,7 @@ const TOOLS = [
   {
     name: "sculpt_craft_check",
     description:
-      "Does it look hand-sculpted, or generated? Measures the tells from points on the skin of every visible layer: whether the two sides match to the voxel (mirror), whether it stands as a straight stack with no lean (stack), whether its outline is one lump from every side (lump), whether the skin is equally smooth at every size (smooth), and whether one layer carries everything (one-part). It answers with the numbers, and for each tell one op to try. It is a hint, not a score: a toy meant to be even may keep its symmetry. Call it after the big forms read from three sides, fix the first tell, look, call it again. sculpt_manual topic 'craft' is how a sculptor works, in order; { do: 'armature' } blocks a figure in from spheres and bones.",
+      "Does it look hand-sculpted, or generated? Measures the tells from points on the skin of every visible layer: whether the two sides match to the voxel (mirror), whether it stands as a straight stack with no lean (stack), whether its outline is one lump from every side (lump), whether the skin is equally smooth at every size (smooth), and whether one layer carries everything (one-part). It answers with the numbers, and for each tell one op to try. It is a hint, not a score: a toy meant to be even may keep its symmetry. Call it after the big forms read from three sides, check the most relevant tell against your brief, look, call it again. sculpt_manual topic 'craft' is how a sculptor works, in order; { do: 'armature' } blocks a figure in from spheres and bones.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true },
     run: (s) => s.call("craftCheck"),
@@ -402,6 +426,38 @@ const TOOLS = [
       const shots = lookOf(look);
       return shots ? { ...slim, look: await s.look(shots) } : slim;
     },
+  },
+  {
+    name: "sculpt_study",
+    description:
+      "Review the actual clay from front, side, three-quarter and back. Each phase returns two image grids. Call again after an edit with compare:true to see the previous primary grid first. Only the immediately preceding study in this session can be compared. Inspect the pictures yourself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        phase: { type: "string", enum: ["silhouette", "form", "finish"] },
+        compare: { type: "boolean" },
+      },
+    },
+    annotations: { readOnlyHint: true },
+    run: (s, input) => study(s, input),
+  },
+  {
+    name: "sculpt_probe",
+    description:
+      "Locate contact points on a layer before adding a seam, eye or other feature. Pass 1 to 32 world xyz points near the intended skin. Each hit has an at position and outward normal in world space, or null on a miss. Defaults to active layer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        layer: { anyOf: [{ type: "string" }, { type: "integer", minimum: 1 }] },
+        points: {
+          type: "array", minItems: 1, maxItems: 32,
+          items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 },
+        },
+      },
+      required: ["points"],
+    },
+    annotations: { readOnlyHint: true },
+    run: probe,
   },
   {
     name: "sculpt_look",
@@ -622,7 +678,7 @@ const TOOLS = [
   {
     name: "sculpt_critique",
     description:
-      "A critic's reading of the work in one view: the share of the clay that shows form or texture at this scale, the biggest smooth stretches with the clay point under each (put the next detail there), and a heat picture (smooth is cool blue, worked is warm). Run it after each stage.",
+      "A critic's reading of the work in one view: the share of the clay that shows form or texture at this scale, the biggest smooth stretches with the clay point under each (consider leaving these quiet), and a heat picture (smooth is cool blue, worked is warm). Run it after each stage.",
     inputSchema: {
       type: "object",
       properties: {
@@ -788,13 +844,13 @@ const TOOLS = [
   {
     name: "sculpt_export",
     description:
-      "Save the sculpt as a file in the output folder on this computer: glb, obj, stl, stl-layers, png or clayweb. Returns the file's path.",
+      "Save the sculpt as a file in the output folder on this computer: glb, obj, stl, stl-layers, png or clayground (clayweb is an alias). Returns the file's path.",
     inputSchema: {
       type: "object",
       properties: {
         kind: {
           type: "string",
-          enum: ["glb", "obj", "stl", "stl-layers", "png", "clayweb"],
+          enum: ["glb", "obj", "stl", "stl-layers", "png", "clayground", "clayweb"],
         },
       },
       required: ["kind"],
@@ -865,6 +921,8 @@ async function callTool(name, input) {
         untouched = false;
       } else if (name === "sculpt_script") untouched = false;
       const answer = await tool.run(s, given);
+      if (name === "sculpt_do" && given.ops?.slice(0, answer.done).some(op => op?.do === "new"))
+        study = createStudy();
       let next = "";
       try {
         next = journal.note(name, given, answer);
@@ -921,7 +979,7 @@ async function handle(message) {
         capabilities: { tools: {} },
         serverInfo: SERVER,
         instructions:
-          "Sculpts in the Clayground browser studio. Call sculpt_manual first (topic 'card' if your context is short; then 'detail' and 'seeing'). For a quick start use sculpt_recipes (vase, mug, planter, fella, and the characters grin, balloon, goo, bruiser). To sculpt a character with an art direction, read sculpt_looks, build or sketch in a look, stage it with sculpt_do { do: 'stage', style }, and read the colors with sculpt_style_check. To make it look hand-sculpted and not generated, read sculpt_manual topic 'craft', block the figure in with an `armature` op (spheres joined by bones, then bigger to smaller), and run sculpt_craft_check. For a head and face, hair and hands use the `head`, `hair` and `hand` ops (sculpt_manual topics 'head', 'hair' and 'hand') rather than building them from blobs. Work in short runs with sculpt_do and look between them with `look`; after each big change of shape, judge the form with sculpt_render { grey: true } (one neutral clay, soft studio light, real shadows: weak shapes show plainly), and show finished work with sculpt_render in a stage and material (resin, jelly, vinyl, chrome), or as a turntable video with sculpt_render { video: 'auto' }; use sculpt_critique to find the blank stretches, sculpt_checkpoint before a risky direction, and sculpt_check to see whether it prints (PASS or FAIL, one fix each). Every answer ends with a 'Next:' line: when unsure, do that. sculpt_status is the notebook: set a goal, see what was done, and after a restart pass resume: true to rebuild the sculpt. What you make is marked as agent-made and cannot be published by this server.",
+          "Start original work with sculpt_manual {} for the bundled artist skill. Check sculpt_status before editing existing work. Block the gesture with sculpt_do. Inspect sculpt_study silhouette, revise the largest issue and repeat with compare:true. Use sculpt_probe for contact, sculpt_study form for planes and finish for color. Checkpoint before risky edits. Recipes are optional starting points. Judge actual images. Deliver an editable project and the requested render or export. Use sculpt_check for prints. Agent work cannot be published to the gallery.",
       });
     }
     if (

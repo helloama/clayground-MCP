@@ -107,6 +107,12 @@ export function createJournal(file) {
       return `this studio does not have the ${/"(\w+)"/.exec(answer.error)[1]} op yet; block the figure in with shape ops (spheres and capsules, smooth blends) and stage pictures with sculpt_render instead, then send the ops from index ${answer.failedAt ?? 0} without it`;
     if (tool === "sculpt_do" && answer?.ok === false)
       return `fix the op at index ${answer.failedAt ?? 0} (${first(answer.error, 140)}) and send the ops from there again; the ${answer.done ?? 0} before it are done`;
+    if (tool === "sculpt_study")
+      return answer?.question + " Repeat the same phase with compare:true after an edit.";
+    if (tool === "sculpt_probe")
+      return "check the returned normals and contacts from the side before committing the new feature";
+    if (tool === "sculpt_manual" && (!answer?.topic || answer.topic === "artist"))
+      return "check sculpt_status for existing work, choose a gesture, then inspect the block-in with sculpt_study";
     if (tool === "sculpt_manual")
       return answer?.topic
         ? "sculpt_do with a few ops and look: { views: ['three-quarter'] }"
@@ -143,7 +149,7 @@ export function createJournal(file) {
     if (tool === "sculpt_compare")
       return "sculpt_do to close the gap on the side it names, then sculpt_compare again";
     if (tool === "sculpt_critique")
-      return "sculpt_do on the biggest smooth stretch it names, then sculpt_look";
+      return "preserve quiet surfaces. Change a plane near the focal point if needed, then sculpt_look";
     if (tool === "sculpt_render")
       return answer?.file
         ? "done: that is a finished picture of a file; sculpt_do to change the sculpt in the studio"
@@ -152,8 +158,8 @@ export function createJournal(file) {
       if (st.since.critique >= 2)
         return "sculpt_critique: it names the blank stretches";
       if (st.since.check >= CHECK_AFTER - 2)
-        return "sculpt_check: does it print? It says what to fix";
-      return "sculpt_do to change what looks wrong (worst part first), or sculpt_check when the form looks right";
+        return "sculpt_check for a print, otherwise sculpt_study for form or finish";
+      return "sculpt_do to change what looks wrong (worst part first), then sculpt_study for form or finish";
     }
     // sculpt_do, sculpt_state, sculpt_script, sculpt_status
     if (!st.steps.length)
@@ -163,10 +169,10 @@ export function createJournal(file) {
     if (st.check && !st.check.ok && st.since.check > 0)
       return `sculpt_check again; the last one said ${first(st.check.failing?.[0] ?? "it fails", 120)}`;
     if (st.since.critique >= CRITIQUE_AFTER)
-      return "sculpt_critique: it names the blank stretches; put the next detail on the biggest";
+      return "use sculpt_study for the silhouette or sculpt_critique for surface coverage. Leave quiet areas where they support the focal point";
     if (st.since.check >= CHECK_AFTER)
-      return "sculpt_check: does it print? It says what to fix";
-    return "add the next feature with sculpt_do and look; sculpt_check when the form is done";
+      return "sculpt_check for a print, otherwise sculpt_study for form or finish";
+    return "add the next feature only if it improves the silhouette or focal point. Check contact with sculpt_probe";
   }
 
   return {
@@ -198,7 +204,7 @@ export function createJournal(file) {
         // A look asked for with the change has been looked at.
         if (input.look && answer?.look) st.since.look = 0;
       } else if (
-        (tool === "sculpt_look" || (tool === "sculpt_render" && !input?.file)) &&
+        (tool === "sculpt_look" || tool === "sculpt_study" || (tool === "sculpt_render" && !input?.file)) &&
         answer?.ok !== false
       )
         st.since.look = 0;
