@@ -174,7 +174,7 @@ export async function openStudio(options = {}) {
       });
       return { ...r, files };
     },
-    /** Download an export (glb, obj, stl, stl-layers, png, clayweb) into the output folder. */
+    /** Download an export (glb, obj, stl, stl-layers, png, clayground) into the output folder. */
     async export(kind = "glb") {
       const waiting = page.waitForEvent("download", { timeout: 120000 });
       const answer = await studio.call("export", kind);

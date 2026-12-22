@@ -14,6 +14,12 @@ All three were sculpted by an agent through these tools. The scripts that did it
 
 Everything an agent makes is marked `madeWith: "agent"` in the saved file. The door cannot publish to the gallery, mint anything or sign in. Clayground's gallery is for work made by hand; this is a separate door for developers and agent builders.
 
+## Give the agent an art lesson
+
+Start with `sculpt_manual {}`. The [sculpting skill](skills/clayground-sculpting/SKILL.md) ships inside the bridge. It can be read before opening Studio. Clients that support skills can also use the folder directly. Installing the MCP does not change your client’s skill settings.
+
+Try asking for “a lanternfish afraid of its own light. Show me where the silhouettes touch, revise that shape, then give me a three-quarter render and the editable layers.” The [worked example](examples/lanternfish.mjs) exports four batches of operations. Send each as the ops of a separate sculpt_do call in a fresh scene. Study the outline after block and lift, the planes after expression and the color after finish.
+
 ## Set up
 
 You need Node 20 or newer and either Google Chrome or Chromium (`npx playwright install chromium`).
@@ -62,6 +68,8 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_craft_check` | Does it look hand-sculpted or generated? Measures matching sides, lean, outline, small-scale detail and parts, with one op for each tell. |
 | `sculpt_state`       | Layers, camera, triangles, undo depth.                                                                                                    |
 | `sculpt_do`          | Run ops, then optionally look, in one call. A refused op names the field and the allowed range and changes nothing.                       |
+| `sculpt_study`       | Inspect four angles in two grids. Choose silhouette, form or finish. Repeat the same phase with compare set to true to include its last primary grid. |
+| `sculpt_probe`       | Find the nearest points and surface normals on a named layer using world coordinates. |
 | `sculpt_look`        | Pictures of the clay as color, normals, depth, layers or silhouette, from any views, or closed in on a spot.                              |
 | `sculpt_render`      | A finished picture, rendered on this computer: soft studio light, real shadows, reflections, and clear resin, jelly, chrome or vinyl. `grey: true` shows the bare form. `video` saves a turntable MP4 or GIF. |
 | `sculpt_critique`    | Reads the surface: how much of the clay shows form at this scale, the biggest smooth stretches, and a heat map.                           |
@@ -70,7 +78,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_checkpoint`  | Keep, list or restore a named copy of the whole sculpt.                                                                                   |
 | `sculpt_status`      | The notebook: goal, what was done, what is left to check. After a restart, `resume: true` rebuilds the sculpt.                            |
 | `sculpt_script`      | Run your own code in the page, with `clayground` in scope.                                                                                |
-| `sculpt_export`      | GLB, OBJ, STL, PNG or `.clayweb` into the output folder.                                                                                  |
+| `sculpt_export`      | GLB, OBJ, STL, PNG or `.clayground` into the output folder.                                                                                  |
 
 What the ops can do, in short: one `stroke` op is hand brushwork on the skin: crease, pinch, clay, flatten, inflate or any other brush along paths that are laid onto the surface, each dab facing out of it, with pen pressure that thins the ends, rows built side by side (`hatch`) and a smoothing pass, all as one undo step. One `texture` op lays hundreds of marks (scales, plates, studs, fur, wrinkles, pores) as a single undo step. `array` repeats a shape along a ring, a line, a path or over the skin. `loft` stretches fins, petals and ears. `refine` moves one part of a model to a finer layer so it can take two to four times the detail. `surface` and `nearest` tell the agent where the skin is without a picture. The whole manual is plain text at [clayvr.com/llms-full.txt](https://www.clayvr.com/llms-full.txt).
 
