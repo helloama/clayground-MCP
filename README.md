@@ -61,7 +61,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 
 | Tool                 | What it does                                                                                                                              |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `craft`, `head`, `hair`, `hand`, `limits`, `all`). |
+| `sculpt_manual`      | The manual, by topic (`card`, `shape`, `sweep`, `layer`, `detail`, `seeing`, `recipes`, `looks`, `armature`, `accessory`, `craft`, `head`, `hair`, `hand`, `limits`, `all`). |
 | `sculpt_recipes`     | Lists the recipes (vase, mug, planter, fella and the five looks), or shows one with every setting's range, unit and default.              |
 | `sculpt_looks`       | The five looks (`grin`, `balloon`, `goo`, `bruiser`, `trip`): shapes, proportions, palette, material, stage and ideas for each.           |
 | `sculpt_style_check` | Reads the colors on the skin against a look and says PASS or FAIL, with one fix for each FAIL.                                            |
@@ -78,7 +78,7 @@ The same settings can come from the environment as `CLAYGROUND_URL`, `CLAYGROUND
 | `sculpt_checkpoint`  | Keep, list or restore a named copy of the whole sculpt.                                                                                   |
 | `sculpt_status`      | The notebook: goal, what was done, what is left to check. After a restart, `resume: true` rebuilds the sculpt.                            |
 | `sculpt_script`      | Run your own code in the page, with `clayground` in scope.                                                                                |
-| `sculpt_export`      | GLB, OBJ, STL, PNG or `.clayground` into the output folder.                                                                                  |
+| `sculpt_export`      | GLB, OBJ, STL, PNG, `.clayground` or a bone-locked accessory GLB into the output folder.                                                                                  |
 
 What the ops can do, in short: one `stroke` op is hand brushwork on the skin: crease, pinch, clay, flatten, inflate or any other brush along paths that are laid onto the surface, each dab facing out of it, with pen pressure that thins the ends, rows built side by side (`hatch`) and a smoothing pass, all as one undo step. One `texture` op lays hundreds of marks (scales, plates, studs, fur, wrinkles, pores) as a single undo step. `array` repeats a shape along a ring, a line, a path or over the skin. `loft` stretches fins, petals and ears. `refine` moves one part of a model to a finer layer so it can take two to four times the detail. `surface` and `nearest` tell the agent where the skin is without a picture. The whole manual is plain text at [clayvr.com/llms-full.txt](https://www.clayvr.com/llms-full.txt).
 
@@ -108,6 +108,23 @@ A recipe is a start, and a start that is the same every time looks generated. Sc
 `{ "do": "armature", "joints": [...] }` writes a figure as spheres joined by bones (joints with a position and a radius, each with a parent), then presses `lumps` of uneven small spheres along the bones and moves the mirrored side with `asym`, so the two sides do not match. It returns where every joint ended up. Lay the brow, nose and ears on the real skin (`nearest` first), cut the mouth and creases as grooves, and give every color its own layer. `sculpt_craft_check` then measures the tells of generated work (mirror-perfect sides, no lean, one lump of an outline, equal smoothness at every size, one layer for everything) and says what to try for each. `sculpt_manual` with topic `craft` is the whole workflow; `examples/bog-troll.mjs` runs it from start to finish.
 
 ![A bog troll made with one armature op, then brow, nose and ears on the real skin, carved folds and a layer for every color, from the front and the side](pictures/bog-troll.jpg)
+
+## Accessory Mode for VRM avatars
+
+Use MCP 2.8 or later with a Studio build that offers `sculpt_manual` topic `accessory`. Send this to `sculpt_do` to add a separate test cap to the current project.
+
+```json
+{"ops":[
+  {"do":"layer","action":"add","name":"Cap"},
+  {"do":"shape","shape":"sphere","at":[0,0,0],"size":0.2,"color":"#c26076"},
+  {"do":"accessory","bone":"head"},
+  {"do":"layer","action":"pose","position":[0,0.77,0],"rotation":[0,0,10],"scale":0.6}
+]}
+```
+
+The accessory operation keeps the selected layer in place and returns the joint's world position in meters. Add `"vrm":"/path/to/avatar.vrm"` to use the rest joints of a local VRM 1.0 avatar. Omit it to keep the current guide or pass `"vrm":null` to return to the 1.7 m mannequin. A named `layer` selects that layer before binding. Use `"bone":null` to unlock it. The manual lists all 16 supported joints and default pivots.
+
+Send `{"kind":"accessory"}` to `sculpt_export` to save only the active visible layer. In a character builder, read the GLB root's `extras.claygroundAccessory.bone` and parent that node to the normalized VRM joint. Its local translation in meters, quaternion (x, y, z, w) and scale already encode the fit. The same values appear in `extras.claygroundAccessory` as `position`, `rotation` and `scale` for inspection. Apply them only once. The [Three.js guide](https://www.clayvr.com/attach-glb-to-vrm-bone) has a loader example.
 
 ## Recipes, the print check and the notebook
 
