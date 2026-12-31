@@ -13,7 +13,16 @@
  * that browser and the clay stays on this computer. The door cannot publish,
  * mint or sign in, and what it makes is marked madeWith: agent.
  */
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import {
+  openSync,
+  readSync,
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, extname } from "node:path";
 
@@ -36,6 +45,42 @@ export function pictureSource(src) {
   const type = MIME[extname(path).toLowerCase()];
   if (!type) throw new Error(`${path} is not a png, jpg, webp or gif`);
   return `data:${type};base64,${readFileSync(path).toString("base64")}`;
+}
+
+/** Pass just the VRM metadata to the local Studio page. Skip the binary mesh and textures. */
+export function vrmSource(src) {
+  if (typeof src !== "string" || !/\.vrm$/i.test(src))
+    throw Error("Choose a local .vrm file.");
+  const fd = openSync(resolve(src.replace(/^~(?=$|\/)/, homedir())), "r");
+  try {
+    const header = Buffer.alloc(20);
+    const stat = fstatSync(fd);
+    if (
+      !stat.isFile() ||
+      stat.size > 100 * 1024 * 1024 ||
+      readSync(fd, header) !== 20 ||
+      header.readUInt32LE(0) !== 0x46546c67 ||
+      header.readUInt32LE(8) !== stat.size ||
+      header.readUInt32LE(16) !== 0x4e4f534a
+    )
+      throw Error("Choose a complete VRM under 100 MB.");
+    const length = header.readUInt32LE(12);
+    if (length > 8 * 1024 * 1024 || length + 20 > stat.size)
+      throw Error("Invalid VRM metadata length.");
+    const json = Buffer.alloc(length);
+    if (
+      readSync(fd, json) !== length ||
+      !JSON.parse(json.toString()).extensions?.VRMC_vrm
+    )
+      throw Error("Choose a VRM 1.0 avatar.");
+    header.writeUInt32LE(length + 20, 8);
+    return (
+      "data:model/vrm;base64," +
+      Buffer.concat([header, json]).toString("base64")
+    );
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** The data: URL of an image, as bytes. */
@@ -176,9 +221,10 @@ export async function openStudio(options = {}) {
     },
     /** Download an export (glb, obj, stl, stl-layers, png, clayground) into the output folder. */
     async export(kind = "glb") {
-      const waiting = page.waitForEvent("download", { timeout: 120000 });
-      const answer = await studio.call("export", kind);
-      const download = await waiting;
+      const [download, answer] = await Promise.all([
+        page.waitForEvent("download", { timeout: 120000 }),
+        studio.call("export", kind),
+      ]);
       const file = join(out, `${stamp()}-${download.suggestedFilename()}`);
       await download.saveAs(file);
       return { ...answer, path: file };

@@ -32,7 +32,7 @@ import { createInterface } from "node:readline";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { openStudio, pictureSource, bytesOf } from "./page.mjs";
+import { openStudio, pictureSource, vrmSource, bytesOf } from "./page.mjs";
 import { createJournal } from "./journal.mjs";
 import { MATERIALS, STAGES, VIEWS, readGlb, renderParts, tile } from "./render.mjs";
 import { writeVideo, hasFfmpeg } from "./video.mjs";
@@ -43,7 +43,7 @@ import { createStudy, probe } from "./studies.mjs";
 const lesson = () => readFileSync(new URL("./skills/clayground-sculpting/SKILL.md", import.meta.url), "utf8");
 let study = createStudy();
 
-const SERVER = { name: "clayground-studio", version: "2.7.0" };
+const SERVER = { name: "clayground-studio", version: "2.8.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const args = process.argv.slice(2);
@@ -187,7 +187,7 @@ const TOOLS = [
   {
     name: "sculpt_manual",
     description:
-      "Start with no arguments or topic 'artist' for the bundled sculpting skill, available offline. Read 'lanternfish' for worked batches and review notes, 'start' for Studio API basics, 'card' for the short loop. Topics include shape, sweep, layer, detail, seeing, workflow, craft, recipes, looks, armature, limits, head, hair, hand and all.",
+      "Start with no arguments or topic 'artist' for the bundled sculpting skill, available offline. Read 'lanternfish' for worked batches and review notes, 'accessory' for VRM bone locks, 'start' for Studio API basics, 'card' for the short loop. Topics include shape, sweep, layer, detail, seeing, workflow, craft, recipes, looks, armature, limits, head, hair, hand and all.",
     inputSchema: {
       type: "object",
       properties: { topic: { type: "string" } },
@@ -334,7 +334,7 @@ const TOOLS = [
   {
     name: "sculpt_do",
     description:
-      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, stroke, layer, array, loft, texture, refine, recipe, armature, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). A `hair` op grows a whole head of hair (cap, flowing locks, bangs, buns or spikes) on its own fine layer: { do: 'hair', head: { at: [0, 0.5, 0], size: 0.25 }, style: 'bob' } (sculpt_manual topic 'hair'). A `hand` op makes a hand with a palm, jointed fingers and a thumb at a wrist, curled and spread as asked: { do: 'hand', at: [0.4, -0.1, 0], point: [0, -1, 0], palm: [0, 0, 1], length: 0.25, curl: 0.3 } (topic 'hand'). A `head` op makes a whole head with a face laid out the way portrait sculptors block one in: cranium, jaw, cheekbones, eyes with an iris, pupil and lids in their sockets, a nose with wings and nostrils, lips with a cupid's bow, ears, brows and the creases that make a face read, in real, stylized or cartoon proportions: { do: 'head', at: [0, 1.6, 0], size: 0.25, style: 'stylized', smile: 0.4 } (topic 'head'); start a face from it and refine it with stroke ops rather than placing eye and nose shapes on a ball. A `stroke` op is hand brushwork on the skin, the way a sculptor works in Nomad: { do: 'stroke', tool: 'crease', strokes: [[[x, y, z], ...], ...], radius: 0.03, pressure: 'taper' } lays each path onto the skin where it lies nearest (write the points roughly on the surface), turns every dab to face out of the skin, thins the ends like pen pressure, and makes all the strokes one undo step; hatch: { count, gap } builds a form up in rows and smooth softens it (topic 'detail'). Use it for wrinkles, lid folds, smile lines, sharpened edges (pinch), cheekbones and brows built in clay, and planes (flatten). Each is one undo step, except refine, recipe, armature, hair, hand and head (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
+      "Change the sculpt with a list of operations, in order (shape, sweep, spin, fill, brush, stroke, layer, array, loft, texture, refine, recipe, armature, accessory, stage, camera, look, backdrop, reference, new, undo, redo, checkpoint, restore). Use {do:'accessory', bone:'head', layer:'Hat'} to lock a layer to the VRM wireframe, optionally with vrm set to a local .vrm path. See sculpt_manual topic 'accessory'. A `recipe` op builds a whole vase, mug, planter, fella or character from a few settings: { do: 'recipe', name: 'vase', height: 1.2 } (sculpt_recipes lists them). An `armature` op blocks a figure in from spheres and bones, the way a sculptor starts one: { do: 'armature', joints: [{ id: 'chest', at: [0, 0.1, 0], r: 0.27 }, { id: 'head', at: [0, 0.5, 0.2], r: 0.2, parent: 'chest' }], lumps: 0.5, asym: 0.4 } (sculpt_manual topic 'armature'). A `stage` op sets the backdrop, light and camera for a look: { do: 'stage', style: 'balloon' } (sculpt_looks lists the looks). A `hair` op grows a whole head of hair (cap, flowing locks, bangs, buns or spikes) on its own fine layer: { do: 'hair', head: { at: [0, 0.5, 0], size: 0.25 }, style: 'bob' } (sculpt_manual topic 'hair'). A `hand` op makes a hand with a palm, jointed fingers and a thumb at a wrist, curled and spread as asked: { do: 'hand', at: [0.4, -0.1, 0], point: [0, -1, 0], palm: [0, 0, 1], length: 0.25, curl: 0.3 } (topic 'hand'). A `head` op makes a whole head with a face laid out the way portrait sculptors block one in: cranium, jaw, cheekbones, eyes with an iris, pupil and lids in their sockets, a nose with wings and nostrils, lips with a cupid's bow, ears, brows and the creases that make a face read, in real, stylized or cartoon proportions: { do: 'head', at: [0, 1.6, 0], size: 0.25, style: 'stylized', smile: 0.4 } (topic 'head'); start a face from it and refine it with stroke ops rather than placing eye and nose shapes on a ball. A `stroke` op is hand brushwork on the skin, the way a sculptor works in Nomad: { do: 'stroke', tool: 'crease', strokes: [[[x, y, z], ...], ...], radius: 0.03, pressure: 'taper' } lays each path onto the skin where it lies nearest (write the points roughly on the surface), turns every dab to face out of the skin, thins the ends like pen pressure, and makes all the strokes one undo step; hatch: { count, gap } builds a form up in rows and smooth softens it (topic 'detail'). Use it for wrinkles, lid folds, smile lines, sharpened edges (pinch), cheekbones and brows built in clay, and planes (flatten). Each is one undo step, except refine, recipe, armature, hair, hand and head (several). A refused one stops the list and says which field was wrong; it changes nothing. Add `look` to get pictures after the change. Work in short runs and look between them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -369,6 +369,8 @@ const TOOLS = [
           list.forEach((_, k) => origin.push([i, k]));
           return list;
         };
+        if (op?.do === "accessory" && op.vrm != null)
+          return one([{ ...op, vrm: vrmSource(op.vrm) }]);
         if (op?.do === "reference" && typeof op.src === "string")
           return one([{ ...op, src: pictureSource(op.src) }]);
         if (GENERATED.includes(op?.do)) {
@@ -844,13 +846,13 @@ const TOOLS = [
   {
     name: "sculpt_export",
     description:
-      "Save the sculpt as a file in the output folder on this computer: glb, obj, stl, stl-layers, png or clayground (clayweb is an alias). Returns the file's path.",
+      "Save the sculpt as a file in the output folder on this computer: accessory (only the active VRM-locked layer, as a bone-local GLB), glb, obj, stl, stl-layers, png or clayground (clayweb is an alias). Returns the file's path.",
     inputSchema: {
       type: "object",
       properties: {
         kind: {
           type: "string",
-          enum: ["glb", "obj", "stl", "stl-layers", "png", "clayground", "clayweb"],
+          enum: ["accessory", "glb", "obj", "stl", "stl-layers", "png", "clayground", "clayweb"],
         },
       },
       required: ["kind"],
